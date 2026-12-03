@@ -99,7 +99,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
   box-shadow: 0 40px 80px -30px rgba(20,22,26,.35);
 }
 .m5-tag { display: inline-flex; align-items: center; gap: 10px; font-size: .76rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--steel); margin-bottom: 20px; }
-.m5-tag span { width: 8px; height: 8px; background: var(--red); border-radius: 50%; box-shadow: 0 0 0 4px rgba(29,78,216,.2); }
+.m5-tag span { width: 28px; height: 2px; background: var(--red); flex: none; }
 .m5-hero-title { font-family: var(--head); font-weight: 800; font-size: clamp(2.4rem, 5.4vw, 4.6rem); line-height: 1.04; letter-spacing: -.028em; margin-bottom: 20px; text-wrap: balance; }
 .m5-hero-title span { display: block; }
 .m5-mark { font-style: normal; color: inherit; position: relative; white-space: nowrap; z-index: 0; }

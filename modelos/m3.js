@@ -136,10 +136,7 @@
 
   // ── Todo lo que sale del catálogo ─────────────────────
   Promise.all([distrijamCatalogo(), distrijamCategorias()]).then(([products, cats]) => {
-    const conFoto = products.filter((p) => p.image);
     $('#m3-total').textContent = products.length;
-
-    buildStrip(conFoto, cats);
     buildGrid(products, cats);
     buildLines(products, cats);
   }).catch((err) => {
@@ -152,27 +149,6 @@
     const n = (p.variants || []).length;
     return n === 1 ? '1 medida' : `${n} medidas`;
   };
-
-  // Una foto por producto distinto, en dos cintas que van en sentido contrario
-  function buildStrip(list, cats) {
-    const seen = new Set();
-    const uniq = list.filter((p) => !seen.has(p.image) && seen.add(p.image));
-    const card = (p) => `
-      <a class="m3-chip-card" href="producto.html?id=${encodeURIComponent(p.id)}">
-        <img src="${src(p.image)}" alt="" loading="lazy" decoding="async" />
-        <span>${esc(p.name)}<small>${esc(catLabel(cats, p.category))}</small></span>
-      </a>`;
-    const half = Math.ceil(uniq.length / 2);
-    const a = uniq.slice(0, half).map(card).join('');
-    const b = uniq.slice(half).map(card).join('');
-    $('#m3-strip-a').innerHTML = a + a;
-    $('#m3-strip-b').innerHTML = b + b;
-    // Las copias no se leen dos veces ni se recorren con Tab
-    document.querySelectorAll('.m3-strip-row').forEach((row) => {
-      const kids = [...row.children];
-      kids.slice(kids.length / 2).forEach((k) => { k.setAttribute('aria-hidden', 'true'); k.tabIndex = -1; });
-    });
-  }
 
   function buildGrid(products, cats) {
     const grid = $('#m3-grid');

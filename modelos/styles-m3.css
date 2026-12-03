@@ -197,21 +197,6 @@ button { font: inherit; cursor: pointer; }
 .m3-reel-bar.is-active i { animation: barFill var(--dur, 6s) linear forwards; }
 @keyframes barFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-/* ── Cinta de productos ── */
-.m3-strip { padding: 34px 0 10px; overflow: hidden; display: grid; gap: 14px; }
-.m3-strip-row { display: flex; gap: 14px; width: max-content; animation: marquee 70s linear infinite; }
-.m3-strip-reverse { animation-direction: reverse; animation-duration: 85s; }
-.m3-strip:hover .m3-strip-row { animation-play-state: paused; }
-@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.m3-chip-card {
-  display: flex; align-items: center; gap: 14px; padding: 8px 20px 8px 8px; border-radius: 999px;
-  background: var(--ink-2); border: 1px solid var(--line); transition: background .3s, border-color .3s;
-}
-.m3-chip-card:hover { background: var(--ink-3); border-color: rgba(255,255,255,.3); }
-.m3-chip-card img { width: 56px; height: 56px; border-radius: 50%; object-fit: contain; background: #fff; }
-.m3-chip-card span { font-size: .85rem; font-weight: 600; white-space: nowrap; }
-.m3-chip-card small { display: block; font-size: .72rem; color: var(--muted); font-weight: 500; }
-
 /* ── Secciones ── */
 .m3-section { padding: clamp(80px, 11vw, 140px) 0; }
 .m3-head { display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: end; margin-bottom: 40px; }
@@ -383,7 +368,7 @@ button { font: inherit; cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-  .m3-strip-row, .m3-film-row { animation: none; }
-  .m3-strip, .m3-film-reel { overflow-x: auto; }
+  .m3-film-row { animation: none; }
+  .m3-film-reel { overflow-x: auto; }
   .m3-grain { display: none; }
 }

@@ -59,11 +59,6 @@ body.m3.m3-claro {
 .m3-claro .m3-reel-bar::before { background: rgba(15, 23, 42, .18); }
 .m3-claro .m3-reel-bar i { background: var(--text); }
 
-/* Cinta de productos */
-.m3-claro .m3-chip-card { box-shadow: 0 6px 18px -14px rgba(15, 23, 42, .4); }
-.m3-claro .m3-chip-card:hover { border-color: rgba(15, 23, 42, .25); }
-.m3-claro .m3-chip-card img { background: var(--paper); }
-
 /* Filtros y tarjetas */
 .m3-claro .m3-chip { color: #334155; background: #fff; }
 .m3-claro .m3-chip:hover { border-color: rgba(15, 23, 42, .35); color: var(--text); }

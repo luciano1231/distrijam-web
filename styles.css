@@ -611,17 +611,23 @@ ul {
 }
 
 .section-tag {
-  display: inline-block;
-  padding: 5px 14px;
-  background: #EFF6FF;
-  border: 1px solid rgba(29, 78, 216, 0.25);
-  border-radius: 100px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
   color: var(--red);
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   margin-bottom: 16px;
+}
+
+.section-tag::before {
+  content: '';
+  width: 28px;
+  height: 2px;
+  background: currentColor;
+  flex: none;
 }
 
 .section-title {

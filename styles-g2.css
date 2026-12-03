@@ -129,14 +129,15 @@ button {
 }
 
 .g2-topbar-badge {
-  background: rgba(14, 165, 233, 0.15);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: #38BDF8;
-  border: 1px solid rgba(14, 165, 233, 0.3);
-  padding: 3px 10px;
-  border-radius: var(--g2-r-full);
   font-weight: 600;
   font-size: 0.74rem;
 }
+
+.g2-topbar-badge::before { content: ''; width: 16px; height: 2px; background: currentColor; }
 
 /* ── HEADER & NAV ──────────────────────────────────── */
 .g2-header {
@@ -337,16 +338,16 @@ button {
 .g2-hero-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: var(--g2-cobalt-soft);
+  gap: 12px;
   color: var(--g2-cobalt);
-  border: 1px solid rgba(29, 78, 216, 0.2);
-  padding: 6px 14px;
-  border-radius: var(--g2-r-full);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   margin-bottom: 22px;
 }
+
+.g2-hero-badge::before { content: ''; width: 28px; height: 2px; background: currentColor; flex: none; }
 
 .g2-hero-title {
   font-family: var(--g2-font-display);

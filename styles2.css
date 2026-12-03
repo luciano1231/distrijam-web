@@ -233,22 +233,17 @@ ul {
 .topbar-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  background: var(--slate-100);
+  gap: 8px;
   color: var(--slate-700);
-  padding: 3px 10px;
-  border-radius: 4px;
   font-size: 0.72rem;
   font-weight: 600;
-  border: 1px solid var(--border-subtle);
 }
 
 .topbar-badge::before {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: 16px;
+  height: 2px;
   background: #10B981;
-  border-radius: 50%;
 }
 
 /* ======================================================
@@ -576,18 +571,17 @@ ul {
 .hero-badge-tag {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: #EFF6FF;
-  border: 1px solid rgba(29, 78, 216, 0.2);
+  gap: 12px;
   color: var(--primary);
   font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  padding: 6px 13px;
-  border-radius: 4px;
+  letter-spacing: 0.12em;
   margin-bottom: 20px;
 }
+
+.hero-badge-tag svg { display: none; }
+.hero-badge-tag::before { content: ''; width: 28px; height: 2px; background: currentColor; flex: none; }
 
 
 .hero-badge-tag svg {

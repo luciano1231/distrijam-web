@@ -100,9 +100,9 @@ ul { list-style: none; }
 .v5-topbar a:hover { color: #fff; }
 .v5-topbar-tag {
   font-size: .72rem; font-weight: 600; letter-spacing: .04em;
-  color: var(--v5-ink); background: var(--v5-sand);
-  padding: 4px 13px; border-radius: 100px; white-space: nowrap;
+  color: #fff; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px;
 }
+.v5-topbar-tag::before { content: ''; width: 16px; height: 2px; background: #38BDF8; }
 /* Deja libre la esquina donde queda fijo el selector de versión */
 @media (min-width: 901px) { .v5-topbar-inner { padding-right: 410px; } }
 @media (min-width: 641px) and (max-width: 900px) { .v5-topbar-inner { padding-right: 260px; } }
@@ -222,10 +222,9 @@ ul { list-style: none; }
 .v5-eyebrow {
   display: inline-flex; align-items: center; gap: 9px;
   font-family: var(--v5-display); font-size: .84rem; font-weight: 600;
-  color: var(--v5-terra); background: var(--v5-terra-soft);
-  padding: 7px 16px; border-radius: 100px; margin-bottom: 22px;
+  color: var(--v5-terra); margin-bottom: 22px; gap: 12px;
 }
-.v5-eyebrow .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--v5-terra); }
+.v5-eyebrow .dot { width: 28px; height: 2px; background: var(--v5-terra); flex: none; }
 
 .v5-hero-title {
   font-family: var(--v5-display); font-weight: 700;

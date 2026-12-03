@@ -497,7 +497,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // ── Universal Version Switcher (Paleta G2 Nordic) ─────
 const DISTRIJAM_VERSIONS = {
-  m1: { short: 'M1', name: 'Portal E-Commerce', home: 'modelos/index-m1.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M1: Portal Comercial B2B & Vitrina en Vivo (Nordic)' },
   m3: { short: 'M3', name: 'Cine', home: 'modelos/index-m3.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M3: Cine (productos primero, fotos en movimiento — Nordic)' },
   'm3-claro': { short: 'M3C', name: 'Cine claro', home: 'modelos/index-m3-claro.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M3 Cine en colores claros (Nordic)' },
   m4: { short: 'M4', name: 'Vitrina', home: 'modelos/index-m4.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M4: Vitrina (claro, un producto protagonista por vez — Nordic)' },

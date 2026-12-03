@@ -142,12 +142,8 @@
     .hero-eyebrow {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      background: rgba(29, 78, 216, 0.22);
-      border: 1px solid rgba(56, 189, 248, 0.4);
-      border-radius: 100px;
-      color: #93C5FD;
+      gap: 12px;
+      color: #BFDBFE;
       font-size: 0.75rem;
       font-weight: 700;
       letter-spacing: 0.14em;
@@ -156,13 +152,13 @@
       animation: fadeUp 0.6s ease 0.1s both;
     }
 
+    /* Etiqueta editorial: rayita de color + texto, sin caja */
     .hero-eyebrow::before {
       content: '';
-      width: 6px;
-      height: 6px;
+      width: 28px;
+      height: 2px;
       background: #38BDF8;
-      border-radius: 50%;
-      animation: pulse 2s infinite;
+      flex: none;
     }
 
     .hero-title {

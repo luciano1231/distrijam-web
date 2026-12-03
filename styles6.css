@@ -100,8 +100,9 @@ ul { list-style: none; }
 .v6-topbar a:hover { color: #fff; }
 .v6-topbar-tag {
   font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: #fff; background: var(--v6-red); padding: 4px 12px; border-radius: 100px; white-space: nowrap;
+  color: #fff; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px;
 }
+.v6-topbar-tag::before { content: ''; width: 16px; height: 2px; background: #38BDF8; }
 /* Deja libre la esquina donde queda fijo el selector de versión */
 @media (min-width: 901px) { .v6-topbar-inner { padding-right: 430px; } }
 @media (min-width: 641px) and (max-width: 900px) { .v6-topbar-inner { padding-right: 270px; } }
