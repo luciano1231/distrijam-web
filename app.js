@@ -498,13 +498,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // ── Universal Version Switcher (Paleta G2 Nordic) ─────
 const DISTRIJAM_VERSIONS = {
   m1: { short: 'M1', name: 'Portal E-Commerce', home: 'modelos/index-m1.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M1: Portal Comercial B2B & Vitrina en Vivo (Nordic)' },
-  m2: { short: 'M2', name: 'Dark Inmersivo', home: 'modelos/index-m2.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M2: Corporativo Inmersivo (Nordic)' },
   m3: { short: 'M3', name: 'Cine', home: 'modelos/index-m3.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M3: Cine (productos primero, fotos en movimiento — Nordic)' },
+  'm3-claro': { short: 'M3C', name: 'Cine claro', home: 'modelos/index-m3-claro.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M3 Cine en colores claros (Nordic)' },
   m4: { short: 'M4', name: 'Vitrina', home: 'modelos/index-m4.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M4: Vitrina (claro, un producto protagonista por vez — Nordic)' },
-  m5: { short: 'M5', name: 'Muro', home: 'modelos/index-m5.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M5: Muro claro (filas de fotos y panel central — Nordic)' },
-  m6: { short: 'M6', name: 'Banda', home: 'modelos/index-m6.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M6: Banda (franja blanca que cruza las fotos — Nordic)' },
-  m7: { short: 'M7', name: 'Hoja', home: 'modelos/index-m7.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M7: Hoja (hoja lateral con índice de líneas — Nordic)' },
   m8: { short: 'M8', name: 'Buscador', home: 'modelos/index-m8.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Modelo M8: Buscador protagonista (Nordic)' },
+  n2: { short: 'N2', name: 'Main 2', home: 'main2.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Main 2: ticker, hero animado, lo más pedido y explorador (Nordic)' },
   v1: { short: 'V1', name: 'Clásica',   home: 'index.html',  themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Versión 1: Principal (Paleta G2 Nordic)' },
   v2: { short: 'V2', name: 'B2B',        home: 'index2.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Versión 2: Corporativa B2B (Paleta G2 Nordic)' },
   v3: { short: 'V3', name: 'Industrial', home: 'index3.html', themeClass: 'theme-g2', accent: '#1D4ED8', title: 'Versión 3: Industrial (Paleta G2 Nordic)' },

@@ -138,6 +138,64 @@ if ($accion === 'catalogo' && $metodo === 'GET') {
     salir(200, $resp);
 }
 
+/* ─────────────── Lo más pedido: lectura pública ─────────────── */
+/* Ranking de variantes según en cuántos pedidos aparecen (últimos 90 días).
+   Sólo devuelve ids de variante en orden: nada de clientes, cantidades ni
+   cuántos pedidos hay. Con pocos pedidos devuelve la lista vacía, porque el
+   ranking no diría nada y dejaría adivinar pedidos puntuales. Se recalcula
+   cada 15 minutos. */
+if ($accion === 'populares' && $metodo === 'GET') {
+    $cache = carpeta() . '/populares_cache.json';
+    if (is_file($cache) && filemtime($cache) > time() - 900) {
+        $guardado = json_decode((string) file_get_contents($cache), true);
+        if (is_array($guardado)) {
+            salir(200, ['ok' => true, 'variantes' => $guardado]);
+        }
+    }
+
+    $desde = (time() - 90 * 86400) * 1000;
+    $veces = [];
+    $total = 0;
+    $archivos = glob(carpeta() . '/pedido_*.json');
+    foreach ($archivos === false ? [] : $archivos as $ruta) {
+        $pedido = json_decode((string) @file_get_contents($ruta), true);
+        if (!is_array($pedido) || empty($pedido['i']) || !is_array($pedido['i'])) {
+            continue;
+        }
+        if (isset($pedido['f']) && (int) $pedido['f'] < $desde) {
+            continue;
+        }
+        $total++;
+        $enEste = [];
+        foreach ($pedido['i'] as $item) {
+            if (!is_array($item) || !isset($item[0])) {
+                continue;
+            }
+            $vid = (string) $item[0];
+            if (isset($enEste[$vid])) {
+                continue;
+            }
+            $enEste[$vid] = true;
+            $veces[$vid] = ($veces[$vid] ?? 0) + 1;
+        }
+    }
+
+    arsort($veces);
+    $lista = [];
+    if ($total >= 5) {
+        foreach ($veces as $vid => $n) {
+            if ($n < 2 || count($lista) >= 30) {
+                break;
+            }
+            $lista[] = $vid;
+        }
+    }
+    if (is_dir(carpeta())) {
+        @file_put_contents($cache, json_encode($lista, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+    }
+    salir(200, ['ok' => true, 'variantes' => $lista]);
+}
+
 /* Portal público de estado de cuenta con token único */
 if ($accion === 'estado_cuenta_publico' && $metodo === 'GET') {
     erpServirEstadoCuentaPublico($_GET['t'] ?? '');

@@ -1,0 +1,90 @@
+/* ======================================================
+   DISTRIJAM — Modelo M3 "Cine" en colores claros
+   Se carga después de styles-m3.css y solo cambia colores.
+   ====================================================== */
+
+body.m3.m3-claro {
+  --ink: #F8FAFC;          /* fondo general */
+  --ink-2: #FFFFFF;        /* tarjetas */
+  --ink-3: #EEF2F7;        /* hover de tarjetas */
+  --paper: #F1F5F9;
+  --line: rgba(15, 23, 42, .10);
+  --text: #0F172A;
+  --muted: #526077;
+  --red: #1D4ED8;
+  --red-2: #1D4ED8;
+  background: var(--ink);
+  color: var(--text);
+}
+
+/* Botones */
+.m3-claro .m3-btn-red:hover { background: #1E40AF; }
+.m3-claro .m3-btn-ghost { color: var(--text); border-color: rgba(15, 23, 42, .18); }
+.m3-claro .m3-btn-ghost:hover { border-color: var(--text); }
+.m3-claro .m3-btn-glass { background: rgba(255, 255, 255, .7); color: var(--text); border-color: rgba(15, 23, 42, .14); }
+.m3-claro .m3-btn-glass:hover { background: #fff; border-color: rgba(15, 23, 42, .3); }
+.m3-claro .m3-btn-line { color: var(--text); border-color: rgba(15, 23, 42, .2); }
+.m3-claro .m3-btn-line:hover { border-color: var(--text); }
+
+/* Nav y menú móvil */
+.m3-claro .m3-nav.scrolled { background: rgba(255, 255, 255, .86); }
+.m3-claro .m3-logo img, .m3-claro .m3-footer-logo { filter: none; }
+.m3-claro .m3-nav-links a { color: #334155; }
+.m3-claro .m3-nav-links a:hover { color: var(--text); }
+.m3-claro .m3-burger { background: #fff; }
+.m3-claro .m3-burger span { background: var(--text); }
+.m3-claro .m3-mobile { background: rgba(255, 255, 255, .97); }
+
+/* Hero: velo blanco sobre las fotos, texto oscuro */
+.m3-claro .m3-reel { background: #E2E8F0; }
+.m3-claro .m3-hero-shade {
+  background:
+    linear-gradient(180deg, rgba(248, 250, 252, .75) 0%, rgba(248, 250, 252, 0) 24%),
+    linear-gradient(90deg, rgba(248, 250, 252, .95) 0%, rgba(248, 250, 252, .78) 45%, rgba(248, 250, 252, .25) 100%),
+    linear-gradient(0deg, var(--ink) 0%, rgba(248, 250, 252, 0) 40%);
+}
+.m3-claro .m3-grain { opacity: .04; }
+.m3-claro .m3-eyebrow { color: #334155; }
+.m3-claro .m3-search { background: rgba(255, 255, 255, .85); border-color: rgba(15, 23, 42, .14); box-shadow: 0 10px 30px -18px rgba(15, 23, 42, .35); }
+.m3-claro .m3-search:focus-within { background: #fff; border-color: var(--red); }
+.m3-claro .m3-search svg { stroke: #64748B; }
+.m3-claro .m3-search input { color: var(--text); }
+.m3-claro .m3-search input::placeholder { color: #8391A7; }
+.m3-claro .m3-search button { background: var(--text); color: #fff; }
+.m3-claro .m3-search button:hover { background: var(--red); }
+.m3-claro .search-suggestions { box-shadow: 0 24px 60px rgba(15, 23, 42, .18); }
+
+.m3-claro .m3-reel-label { color: #334155; border-bottom-color: rgba(15, 23, 42, .25); }
+.m3-claro .m3-reel-caption:hover .m3-reel-label { border-color: var(--text); }
+.m3-claro .m3-reel-bar::before { background: rgba(15, 23, 42, .18); }
+.m3-claro .m3-reel-bar i { background: var(--text); }
+
+/* Cinta de productos */
+.m3-claro .m3-chip-card { box-shadow: 0 6px 18px -14px rgba(15, 23, 42, .4); }
+.m3-claro .m3-chip-card:hover { border-color: rgba(15, 23, 42, .25); }
+.m3-claro .m3-chip-card img { background: var(--paper); }
+
+/* Filtros y tarjetas */
+.m3-claro .m3-chip { color: #334155; background: #fff; }
+.m3-claro .m3-chip:hover { border-color: rgba(15, 23, 42, .35); color: var(--text); }
+.m3-claro .m3-chip[aria-selected="true"] { background: var(--text); color: #fff; border-color: var(--text); }
+.m3-claro .m3-chip[aria-selected="true"] sup { color: #93C5FD; }
+.m3-claro .m3-card { box-shadow: 0 10px 30px -24px rgba(15, 23, 42, .45); }
+.m3-claro .m3-card:hover { border-color: rgba(29, 78, 216, .35); }
+.m3-claro .m3-card-go { color: #334155; }
+.m3-claro .m3-card:hover .m3-card-go i { color: #fff; }
+
+/* Líneas: banda apenas más oscura que el fondo para separar */
+.m3-claro .m3-lines { background: #EAEFF5; }
+.m3-claro .m3-line-panel { box-shadow: 0 10px 30px -24px rgba(15, 23, 42, .5); }
+
+/* Rollo de película en tono claro */
+.m3-claro .m3-film-row { background: #CBD5E1; --hole: rgba(248, 250, 252, .95); }
+.m3-claro .m3-film-row img { filter: saturate(.9); }
+
+/* CTA y mapa */
+.m3-claro .m3-cta-bg img { opacity: .22; }
+.m3-claro .m3-cta::before { background: linear-gradient(90deg, var(--ink) 25%, rgba(248, 250, 252, .7)); }
+.m3-claro .m3-map iframe { filter: grayscale(.6) contrast(.95); }
+
+.m3-claro .m3-footer a:hover { color: var(--red); }

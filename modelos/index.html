@@ -41,12 +41,9 @@
 
   <nav class="sel" aria-label="Elegir modelo">
     <button type="button" data-m="m1" title="Modelo 1: Portal e-commerce">M1</button>
-    <button type="button" data-m="m2" title="Modelo 2: Dark inmersivo">M2</button>
     <button type="button" data-m="m3" title="Modelo 3: Cine">M3</button>
+    <button type="button" data-m="m3-claro" title="Modelo 3: Cine claro">M3C</button>
     <button type="button" data-m="m4" title="Modelo 4: Vitrina">M4</button>
-    <button type="button" data-m="m5" title="Modelo 5: Muro">M5</button>
-    <button type="button" data-m="m6" title="Modelo 6: Banda">M6</button>
-    <button type="button" data-m="m7" title="Modelo 7: Hoja">M7</button>
     <button type="button" data-m="m8" title="Modelo 8: Buscador">M8</button>
     <i></i>
     <button type="button" id="view" title="Ver el catálogo con este modelo">Catálogo</button>
@@ -54,7 +51,7 @@
   </nav>
 
   <script>
-    const MODELOS = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8'];
+    const MODELOS = ['m1', 'm3', 'm3-claro', 'm4', 'm8'];
     const frame = document.getElementById('frame');
     const viewBtn = document.getElementById('view');
     const open = document.getElementById('open');
