@@ -1133,6 +1133,8 @@
     const fx = FX[pedido] ? pedido : 'cine';
     document.querySelector('.hero').dataset.fx = fx;
     document.querySelectorAll('.fx-switch a').forEach((a) => a.classList.toggle('on', a.dataset.fx === fx));
+    // Dentro del selector de modelos (iframe) la animación se elige desde ahí
+    if (window.self !== window.top) document.querySelector('.fx-switch').remove();
     const canvas = document.getElementById('hero-fx');
     import(FX[fx])
       .then((m) => m.default(canvas))

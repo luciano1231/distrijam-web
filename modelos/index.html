@@ -46,12 +46,19 @@
     <button type="button" data-m="m4" title="Modelo 4: Vitrina">M4</button>
     <button type="button" data-m="m8" title="Modelo 8: Buscador">M8</button>
     <i></i>
+    <button type="button" data-m="n2-cine" title="Main 2 con hero 3D cinemático">Main 2 · 3D</button>
+    <button type="button" data-m="n2-sketch" title="Main 2 con hero sketch flotante">Main 2 · Sketch</button>
+    <button type="button" data-m="n2-tecnico" title="Main 2 con hero sketch técnico">Main 2 · Técnico</button>
+    <i></i>
     <button type="button" id="view" title="Ver el catálogo con este modelo">Catálogo</button>
     <a id="open" href="index-m3.html" target="_blank" rel="noopener" title="Abrir en pestaña nueva" aria-label="Abrir en pestaña nueva">↗</a>
   </nav>
 
   <script>
-    const MODELOS = ['m1', 'm3', 'm3-claro', 'm4', 'm8'];
+    const MODELOS = ['m1', 'm3', 'm3-claro', 'm4', 'm8', 'n2-cine', 'n2-sketch', 'n2-tecnico'];
+    // Portada de cada modelo y la versión que usa el catálogo (?ver=)
+    const portada = (m) => (m.startsWith('n2-') ? `../main2.html?hero=${m.slice(3)}` : `index-${m}.html`);
+    const version = (m) => (m.startsWith('n2-') ? 'n2' : m);
     const frame = document.getElementById('frame');
     const viewBtn = document.getElementById('view');
     const open = document.getElementById('open');
@@ -65,8 +72,8 @@
     const V = Date.now().toString(36);
 
     function mostrar() {
-      localStorage.setItem('distrijam_version', modelo);
-      const base = catalogo ? `../catalogo.html?ver=${modelo}` : `index-${modelo}.html`;
+      localStorage.setItem('distrijam_version', version(modelo));
+      const base = catalogo ? `../catalogo.html?ver=${version(modelo)}` : portada(modelo);
       const sep = base.includes('?') ? '&' : '?';
       const url = `${base}${sep}_v=${V}`;
       if (frame.dataset.loaded !== base) {
