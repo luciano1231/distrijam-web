@@ -218,7 +218,7 @@ jobs:
           ];
           priority1.forEach(addFile);
 
-          // Prioridad 2: resto de raíz (.html, .css, .js, robots.txt, sitemap.xml), Logo/ y modelos/
+          // Prioridad 2: resto de raíz (.html, .css, .js, robots.txt, sitemap.xml), Logo/, modelos/ y hero-modelos/
           const rootExcluded = new Set(['test.js', 'PRODUCT.md', 'DESIGN.md']);
           const rootEntries = fs.readdirSync('.', { withFileTypes: true })
             .filter((e) => e.isFile())
@@ -232,6 +232,7 @@ jobs:
           rootEntries.forEach(addFile);
           walkDir('Logo').forEach(addFile);
           walkDir('modelos').forEach(addFile);
+          walkDir('hero-modelos').forEach(addFile);
 
           // Prioridad 3: diferencial de imágenes respecto a origin/main
           try {
