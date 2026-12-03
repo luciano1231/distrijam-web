@@ -1,7 +1,9 @@
 // Hero sketch técnico: bulón dibujado como plano a mano en Canvas 2D (sin librerías)
-// Uso: import iniciar from './fx-tecnico.js'; iniciar(canvas)
+// Uso: import iniciar from './fx-tecnico.js'; iniciar(canvas, { zonaMovil })
+// zonaMovil (opcional): función que devuelve { x, y, w, h } en coordenadas del hero.
+// En pantallas chicas el boceto se dibuja chico dentro de esa zona (un hueco libre del texto).
 
-export default function iniciar(canvas) {
+export default function iniciar(canvas, { zonaMovil } = {}) {
   const hero = canvas.parentElement;
   const ctx = canvas.getContext('2d');
   const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -161,10 +163,21 @@ export default function iniciar(canvas) {
     pitch = 0.42 + Math.sin(t * 0.45) * 0.22 - my * 0.3;
     const roll = Math.sin(t * 0.3) * 0.3 - 0.12;
 
-    const desktop = W > 900, bob = Math.sin(t * 0.8) * 6;
-    escala = Math.min(W * (desktop ? 0.36 : 0.8), H * 0.74) / 3.4;
+    const desktop = W > 900;
+    const zona = desktop ? null : zonaActual;
+    let ox, oy, bob;
+    if (zona) {
+      // Celular: chico, centrado en el hueco libre que deja el texto
+      escala = Math.min(zona.h / 3.1, zona.w / 1.7);
+      bob = Math.sin(t * 0.8) * 2;
+      ox = zona.x + zona.w / 2; oy = zona.y + zona.h / 2 + bob;
+    } else {
+      escala = Math.min(W * (desktop ? 0.36 : 0.8), H * 0.74) / 3.4;
+      bob = Math.sin(t * 0.8) * 6;
+      ox = desktop ? W * 0.75 : W * 0.5; oy = H * 0.52 + bob;
+    }
     ctx.save();
-    ctx.translate(desktop ? W * 0.75 : W * 0.5, H * 0.52 + bob);
+    ctx.translate(ox, oy);
     ctx.rotate(roll);
     ctx.translate(0, LARGO * escala * 0.42);
 
@@ -185,18 +198,19 @@ export default function iniciar(canvas) {
     hexPrisma(TU_R, yN, yN + TU_H, giroN, TU_HUECO, 400);
     cilindro(R * 0.9, yN + TU_H, LARGO, 500, true); rosca(yN + TU_H, LARGO - 0.05, 530);
 
-    // Cotas: largo del bulón y ancho de la tuerca
-    { // cota fija a la izquierda del eje, no gira con la pieza
+    // Cota fija a la izquierda del eje (no entra en el tamaño chico)
+    if (!zona) {
       const a = proyectar([0, 0, 0]), b = proyectar([0, LARGO, 0]);
       const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, off = escala * 0.95;
       const px = dy / l * off, py = -dx / l * off;
       cota([a[0] + px, a[1] + py], [b[0] + px, b[1] + py], 'L = 60', 10);
     }
     ctx.restore();
+    if (zona) return;
 
     // Etiqueta manuscrita con flecha hacia la tuerca
     ctx.save();
-    ctx.translate(desktop ? W * 0.75 : W * 0.5, H * 0.52 + bob);
+    ctx.translate(ox, oy);
     ctx.rotate(roll);
     ctx.translate(0, LARGO * escala * 0.42);
     const pt = proyectar([TU_R, yN + TU_H * 0.5, 0]);
@@ -210,12 +224,13 @@ export default function iniciar(canvas) {
     ctx.fillText('acero zincado · 8.8', lab[0] + 6, lab[1] + 14);
 
     function rotar(x, y, r) {
-      const ox = desktop ? W * 0.75 : W * 0.5, oy = H * 0.52 + bob, dy0 = LARGO * escala * 0.42;
+      const dy0 = LARGO * escala * 0.42;
       const yy = y + dy0, cs = Math.cos(r), sn = Math.sin(r);
       return [ox + x * cs - yy * sn, oy + x * sn + yy * cs];
     }
   }
 
+  let zonaActual = null, cuadros = 0;
   let mx = 0, my = 0, tx = 0, ty = 0;
   addEventListener('pointermove', (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; }, { passive: true });
   function ajustar() {
@@ -231,6 +246,7 @@ export default function iniciar(canvas) {
   function frame(now) {
     requestAnimationFrame(frame);
     if (!visible) return;
+    if (zonaMovil && cuadros++ % 30 === 0) zonaActual = zonaMovil();
     mx += (tx - mx) * 0.05; my += (ty - my) * 0.05;
     dibujar(reducido ? 2 : (now - t0) / 1000);
   }

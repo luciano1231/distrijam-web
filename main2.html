@@ -763,7 +763,7 @@
     .fx-switch a:hover:not(.on) { background: rgba(255, 255, 255, .08); }
 
     @media (max-width: 1100px) { .t2-thumbs { grid-template-columns: repeat(3, 1fr); } .t2-thumb:nth-child(n+4) { display: none; } }
-    @media (max-width: 900px) { .hero-fx { opacity: .45; } .hero-glow { display: none; } }
+    @media (max-width: 900px) { .hero-fx { opacity: .45; } .hero[data-fx="tecnico"] .hero-fx { opacity: 1; } .hero-glow { display: none; } }
     @media (max-width: 640px) {
       .t2-thumbs { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -20px; padding: 0 20px; }
       .t2-thumbs::-webkit-scrollbar { display: none; }
@@ -1132,8 +1132,24 @@
     // Dentro del selector de modelos (iframe) la animación se elige desde ahí
     if (window.self !== window.top) document.querySelector('.fx-switch').remove();
     const canvas = document.getElementById('hero-fx');
+    const hero = document.querySelector('.hero');
+    // Hueco libre a la derecha de las últimas líneas del título (para el celular)
+    function zonaMovil() {
+      const titulo = hero.querySelector('.hero-title');
+      if (!titulo) return null;
+      const hb = hero.getBoundingClientRect(), tb = titulo.getBoundingClientRect();
+      const rango = document.createRange();
+      rango.selectNodeContents(titulo);
+      const lineas = [...rango.getClientRects()].filter((q) => q.width > 4 && q.top >= tb.top + tb.height * 0.3);
+      if (!lineas.length) return null;
+      const x = Math.max(...lineas.map((q) => q.right)) - hb.left + 12;
+      const y = Math.min(...lineas.map((q) => q.top)) - hb.top;
+      const h = Math.max(...lineas.map((q) => q.bottom)) - hb.top - y;
+      const w = hb.width - x - 8;
+      return w > 60 ? { x, y, w, h } : null;
+    }
     import(FX[fx])
-      .then((m) => m.default(canvas))
+      .then((m) => m.default(canvas, { zonaMovil }))
       .catch((err) => { console.error('No se pudo cargar la animación del hero', err); canvas.remove(); });
   </script>
   <script>
