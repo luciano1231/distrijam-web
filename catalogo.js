@@ -192,7 +192,7 @@ function renderProductCard(p) {
       </div>
       <div class="product-footer">
         <span class="btn-add-cart btn-select-variant" style="width:100%; display:block; text-align:center;">
-          Ver opciones de medida
+          Ver <span class="txt-ancho">opciones de medida</span><span class="txt-celu">medidas</span>
         </span>
       </div>
     </a>`;
