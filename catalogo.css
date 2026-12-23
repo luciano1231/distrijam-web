@@ -877,6 +877,10 @@
 }
 
 /* ── Responsive ── */
+.txt-celu {
+  display: none;
+}
+
 @media (max-width: 1024px) {
   .catalog-main {
     grid-template-columns: 1fr;
@@ -939,7 +943,7 @@
     display: grid !important;
     grid-template-columns: repeat(2, 1fr) !important;
     gap: 10px !important;
-    padding: 10px;
+    padding: 0;
   }
 
   /* 2. Título centrado y ajustado */
@@ -967,16 +971,9 @@
     color: #666666 !important;
   }
 
-  /* 4. ARREGLO DE IMAGEN (Anulamos el cuadrado gigante y centramos) */
+  /* 4. La foto ocupa todo el ancho de la tarjeta, con un margen mínimo */
   .product-img-wrap {
-    aspect-ratio: auto !important;
-    /* Quitamos la forma cuadrada forzada */
-    height: 120px !important;
-    /* Le damos altura fija al contenedor completo */
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    padding: 8px !important;
+    max-height: 220px;
   }
 
   .product-img-wrap img {
@@ -984,6 +981,31 @@
     width: 100% !important;
     object-fit: contain !important;
     /* Evita que la foto se deforme o corte */
+    padding: 6px;
+  }
+
+  /* Botón de la tarjeta: bajo y en un solo renglón ("Ver medidas") */
+  .product-body {
+    padding: 10px 10px 4px;
+  }
+
+  .product-footer {
+    padding: 4px 10px 10px;
+    border-top: 0;
+  }
+
+  .product-footer .btn-add-cart {
+    padding: 8px 6px;
+    font-size: 0.78rem;
+    line-height: 1.2;
+  }
+
+  .txt-ancho {
+    display: none;
+  }
+
+  .txt-celu {
+    display: inline;
   }
 
   /* 5. Etiquetas negras más compactas */
