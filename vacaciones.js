@@ -98,7 +98,7 @@
       <h2 id="vac-titulo">Cerramos por vacaciones</h2>
       <p class="vac-fechas">
         del
-        <span class="vac-hoja"><span>Diciembre</span><b>30</b></span>
+        <span class="vac-hoja"><span>Diciembre</span><b>24</b></span>
         al
         <span class="vac-hoja vac-hoja2"><span>Enero</span><b>17</b></span>
       </p>
