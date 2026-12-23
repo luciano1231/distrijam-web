@@ -1,7 +1,8 @@
 /* ======================================================
    DISTRIJAM — vacaciones.js
    Flyer de vacaciones de la pantalla principal.
-   Sale una vez por visita, se cierra solo a los 5 segundos y deja de salir solo después de HASTA.
+   Sale una vez por visita, se cierra solo a los 10 segundos y deja
+   de salir después de HASTA.
    Para otro año: cambiar HASTA y las fechas del texto.
    ====================================================== */
 (function () {
@@ -29,28 +30,32 @@
     @keyframes vac-in{from{opacity:0;transform:translateY(-70vh) rotate(-9deg)}}
     @keyframes vac-out{to{opacity:0;transform:translateY(-70vh) rotate(7deg)}}
     @keyframes vac-fondo{from{opacity:0}}
-    .vac-tuerca{transform-box:fill-box;transform-origin:center;animation:vac-sube 1.1s cubic-bezier(.2,.8,.2,1) .45s both}
-    @keyframes vac-sube{from{transform:translateY(95px) rotate(-180deg)}}
+    .vac-hoja{animation:vac-hoja .6s cubic-bezier(.2,1.3,.4,1) .5s both}
+    .vac-hoja2{animation-delay:.65s}
+    @keyframes vac-hoja{from{opacity:0;transform:translateY(28px) rotate(-8deg)}}
     .vac-ola{animation:vac-ola 4s linear infinite}
     .vac-ola2{animation-duration:6s;animation-direction:reverse}
     @keyframes vac-ola{to{transform:translateX(110px)}}
     /* La barra es el reloj: cuando termina de vaciarse, el flyer se cierra */
-    .vac-reloj{height:4px;background:#1D4ED8;transform-origin:left;animation:vac-reloj 5s linear .8s both}
+    .vac-reloj{height:4px;background:#1D4ED8;transform-origin:left;animation:vac-reloj 10s linear .8s both}
     @keyframes vac-reloj{to{transform:scaleX(0)}}
     @media (hover:hover){.vac:hover .vac-reloj{animation-play-state:paused}}
-    .vac-top{position:relative;padding:28px 28px 108px;background:#1E3A8A;color:#fff;overflow:hidden}
-    .vac-top h2{margin:0 0 14px;font-size:1.05rem;font-weight:600;line-height:1.3;color:#fff}
-    .vac-fechas{margin:0;display:flex;align-items:center;gap:16px;color:#fff}
-    .vac-fechas b{display:block;font-size:3.5rem;font-weight:800;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-    .vac-fechas span span{display:block;margin-top:4px;font-size:.95rem;font-weight:500}
-    .vac-fechas i{font-style:normal;font-size:1.1rem}
-    .vac-sol{position:absolute;left:0;bottom:0;width:100%;height:120px;pointer-events:none}
-    .vac-x{position:absolute;top:10px;right:10px;z-index:1;width:44px;height:44px;border:0;border-radius:50%;
-      display:grid;place-items:center;background:transparent;color:#fff;cursor:pointer}
-    .vac-x:hover{background:rgba(255,255,255,.15)}
-    .vac-txt{padding:24px 28px 20px}
-    .vac-txt h3{margin:0 0 8px;font-size:1.35rem;font-weight:800;line-height:1.25;color:#0F172A}
-    .vac-txt p{margin:0 0 20px;font-size:1rem;line-height:1.55;color:#475569}
+    .vac-logo{padding:30px 28px 14px;text-align:center}
+    .vac-logo img{display:block;width:min(290px,72%);height:auto;margin:0 auto}
+    .vac-x{position:absolute;top:6px;right:6px;z-index:1;width:44px;height:44px;border:0;border-radius:50%;
+      display:grid;place-items:center;background:transparent;color:#475569;cursor:pointer}
+    .vac-x:hover{background:#F1F5F9;color:#0F172A}
+    .vac-olas{display:block;width:100%;height:34px;margin-bottom:-2px}
+    .vac-mar{padding:12px 20px 26px;background:#1D4ED8;color:#fff;text-align:center}
+    .vac-mar h2{margin:0 0 16px;font-size:1.5rem;font-weight:800;line-height:1.2;letter-spacing:-.01em;color:#fff}
+    .vac-fechas{margin:0;display:flex;align-items:center;justify-content:center;gap:16px;font-weight:600;color:#fff}
+    .vac-hoja{display:block;width:112px;border-radius:10px;overflow:hidden;background:#fff;color:#0F172A;
+      box-shadow:0 8px 20px rgba(15,23,42,.28)}
+    .vac-hoja span{display:block;padding:6px 0;background:#FBBF24;font-size:.9rem;font-weight:700;line-height:1.2}
+    .vac-hoja b{display:block;padding:10px 0 12px;font-size:3.1rem;font-weight:800;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+    .vac-txt{padding:22px 28px 14px;text-align:center}
+    .vac-txt h3{margin:0 0 8px;font-size:1.2rem;font-weight:800;line-height:1.25;color:#0F172A}
+    .vac-txt p{margin:0 0 18px;font-size:1rem;line-height:1.55;color:#475569}
     .vac-ir,.vac-no{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border:0;
       border-radius:8px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
     .vac-ir{background:#1D4ED8;color:#fff}
@@ -58,10 +63,21 @@
     .vac-no{margin-top:6px;min-height:44px;background:transparent;color:#475569;font-weight:600}
     .vac-no:hover{color:#0F172A}
     .vac :focus-visible{outline:3px solid #38BDF8;outline-offset:2px}
+    @media (max-width:480px){
+      .vac-logo{padding:24px 20px 6px}
+      .vac-mar{padding:8px 16px 20px}
+      .vac-mar h2{margin-bottom:12px;font-size:1.25rem}
+      .vac-hoja{width:100px}
+      .vac-hoja b{padding:8px 0 10px;font-size:2.7rem}
+      .vac-txt{padding:16px 18px 6px}
+      .vac-txt h3{margin-bottom:6px;font-size:1.05rem}
+      .vac-txt p{margin-bottom:14px;font-size:.95rem;line-height:1.45}
+      .vac-no{margin-top:2px}
+    }
     @media (prefers-reduced-motion:reduce){
       .vac[open]{animation:vac-fondo .3s ease both}
       .vac.vac-sale{animation:vac-fondo .3s ease reverse both}
-      .vac-tuerca,.vac-ola{animation:none}
+      .vac-hoja,.vac-ola{animation:none}
     }
   `;
 
@@ -69,23 +85,23 @@
   flyer.className = 'vac';
   flyer.setAttribute('aria-labelledby', 'vac-titulo');
   flyer.setAttribute('autofocus', '');
-  // El sol es una tuerca hexagonal que asoma sobre el agua
   flyer.innerHTML = `
-    <div class="vac-top">
-      <button type="button" class="vac-x" data-cerrar aria-label="Cerrar">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
-      <h2 id="vac-titulo">Cerramos por vacaciones del</h2>
+    <button type="button" class="vac-x" data-cerrar aria-label="Cerrar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+    <div class="vac-logo"><img src="Logo/LogoDistrijamCompleto.png" width="2292" height="500" alt="Distrijam"></div>
+    <svg class="vac-olas" viewBox="0 0 440 34" preserveAspectRatio="none" aria-hidden="true">
+      <path class="vac-ola" fill="#7DD3FC" d="M-110 14q27.5-14 55 0t55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0v20H-110Z"/>
+      <path class="vac-ola vac-ola2" fill="#1D4ED8" d="M-110 24q27.5-12 55 0t55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0v10H-110Z"/>
+    </svg>
+    <div class="vac-mar">
+      <h2 id="vac-titulo">Cerramos por vacaciones</h2>
       <p class="vac-fechas">
-        <span><b>30</b><span>de diciembre</span></span>
-        <i>al</i>
-        <span><b>17</b><span>de enero</span></span>
+        del
+        <span class="vac-hoja"><span>Diciembre</span><b>30</b></span>
+        al
+        <span class="vac-hoja vac-hoja2"><span>Enero</span><b>17</b></span>
       </p>
-      <svg class="vac-sol" viewBox="0 0 440 120" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
-        <path class="vac-tuerca" fill="#FBBF24" fill-rule="evenodd" d="M350 28 393 53v50l-43 25-43-25V53ZM350 56a22 22 0 1 0 0 44 22 22 0 0 0 0-44Z"/>
-        <path class="vac-ola" fill="#38BDF8" d="M-110 84q27.5-14 55 0t55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0v36H-110Z"/>
-        <path class="vac-ola vac-ola2" fill="#fff" d="M-110 106q27.5-12 55 0t55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0v15H-110Z"/>
-      </svg>
     </div>
     <div class="vac-txt">
       <h3>Tu pedido lo podés dejar listo igual</h3>
