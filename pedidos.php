@@ -16,7 +16,10 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
+require __DIR__ . '/limite.php';
+
 const CARPETA_DATOS = '/datos_distrijam';
+const MAX_PEDIDOS_HORA = 30;   // pedidos nuevos por visitante
 const MAX_CUERPO = 65536;      // 64 KB por pedido
 const MAX_ITEMS = 300;
 const MAX_TEXTO = 400;
@@ -110,6 +113,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (is_file($archivo)) {
         salir(200, ['ok' => true, 'ref' => $ref, 'duplicado' => true]);
     }
+
+    if (intentosRecientes($dir, 'pedido', 3600) >= MAX_PEDIDOS_HORA) {
+        salir(429, ['error' => 'Demasiados pedidos seguidos. Probá en un rato o escribinos por WhatsApp.']);
+    }
+    anotarIntento($dir, 'pedido', 3600);
 
     $escrito = @file_put_contents(
         $archivo,

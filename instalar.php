@@ -10,8 +10,11 @@
  * formulario una vez). Por eso la llave es el tiempo: sólo funciona durante
  * los primeros minutos tras publicarse, y el despliegue renueva la ventana.
  *
- * Para cambiar la contraseña: editar este archivo (alcanza con esta línea)
- * y desplegar; la ventana se reabre. Último cambio: 2026-11-23.
+ * Además, si ya hay una contraseña guardada esta página no hace nada.
+ *
+ * Para cambiar la contraseña: borrar clave_admin.txt en la carpeta
+ * datos_distrijam desde el administrador de archivos del hosting, editar este
+ * archivo (alcanza con esta línea) y desplegar; la ventana se reabre. Último cambio: 2026-11-23.
  */
 
 const CARPETA_DATOS = '/datos_distrijam';
@@ -28,7 +31,7 @@ $archivoHash = $dir . '/clave_admin.txt';
 
 $subido = @filemtime(__FILE__);
 $edad = $subido ? (time() - $subido) / 60 : PHP_INT_MAX;
-$ventanaAbierta = $edad <= MINUTOS_VENTANA;
+$ventanaAbierta = $edad <= MINUTOS_VENTANA && !is_file($archivoHash);
 $restan = $ventanaAbierta ? max(1, (int) ceil(MINUTOS_VENTANA - $edad)) : 0;
 
 $listo = false;

@@ -15,7 +15,11 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
+require __DIR__ . '/limite.php';
+
 const CARPETA_DATOS = '/datos_distrijam';
+const MAX_CLAVES_MAL = 10;      // contraseñas equivocadas por visitante...
+const VENTANA_CLAVES = 900;     // ...cada 15 minutos
 const MAX_PRECIOS = 3145728; // 3 MB
 const MAX_IMAGEN = 2097152;  // 2 MB por foto
 
@@ -220,6 +224,10 @@ $subSesion = subcarpetaPublicHtml();
 if ($subSesion !== '') {
     session_name('DJSESS_' . strtoupper($subSesion));
 }
+// La cookie de sesión no se puede leer desde JavaScript ni sale hacia otros sitios
+$porHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+session_set_cookie_params(['path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => $porHttps]);
 session_start();
 
 function hashGuardado() {
@@ -261,6 +269,10 @@ if ($accion === 'entrar' && $metodo === 'POST') {
         salir(503, ['error' => 'El panel todavía no está configurado en el servidor.']);
     }
 
+    if (intentosRecientes(carpeta(), 'clave', VENTANA_CLAVES) >= MAX_CLAVES_MAL) {
+        salir(429, ['error' => 'Demasiados intentos. Probá de nuevo en 15 minutos.']);
+    }
+
     $cuerpo = json_decode(file_get_contents('php://input'), true);
     $usuarioIn = is_array($cuerpo) && isset($cuerpo['usuario']) ? mb_strtolower(trim((string) $cuerpo['usuario'])) : '';
     $clave = is_array($cuerpo) && isset($cuerpo['clave']) ? (string) $cuerpo['clave'] : '';
@@ -287,10 +299,12 @@ if ($accion === 'entrar' && $metodo === 'POST') {
     }
 
     if ($autenticado === null) {
+        anotarIntento(carpeta(), 'clave', VENTANA_CLAVES);
         usleep(600000); // Encarece probar contraseñas
         salir(403, ['error' => 'Usuario o contraseña incorrecta.']);
     }
 
+    borrarIntentos(carpeta(), 'clave');
     session_regenerate_id(true);
     $_SESSION['distrijam_admin'] = true;
     $_SESSION['distrijam_usuario'] = $autenticado['usuario'];
