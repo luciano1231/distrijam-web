@@ -185,6 +185,7 @@ jobs:
           // Prioridad 1: núcleo web, ERP, API, estilos y productos.json
           const priority1 = [
             '.htaccess',
+            'limite.php',
             'productos.json',
             'pedidos.php',
             'producto.html',
