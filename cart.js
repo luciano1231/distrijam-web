@@ -350,12 +350,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const sidebar = document.querySelector('.cart-sidebar');
   if (fab && sidebar) {
     fab.addEventListener('click', () => sidebar.classList.toggle('open'));
+    // En captura: mira dónde fue el toque antes de que actúe el botón tocado.
+    // Si no, "Agregar al pedido" abría el panel y este mismo toque lo cerraba,
+    // y también se cerraba al cambiar una cantidad (el botón ya no existía).
     document.addEventListener('click', (e) => {
       if (window.innerWidth <= 1024 && sidebar.classList.contains('open')) {
-        if (!sidebar.contains(e.target) && e.target !== fab) {
+        if (!sidebar.contains(e.target) && !fab.contains(e.target)) {
           sidebar.classList.remove('open');
         }
       }
-    });
+    }, true);
   }
 });

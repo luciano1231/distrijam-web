@@ -89,3 +89,8 @@ body.theme-g2 .hero .btn-secondary:hover {
   border-color: #38BDF8 !important;
   color: #FFFFFF !important;
 }
+
+/* En este tema --gold es oscuro: el numero del carrito va en blanco */
+body.theme-g2 .cart-fab-badge {
+  color: #FFFFFF;
+}
