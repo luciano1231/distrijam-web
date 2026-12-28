@@ -10,7 +10,7 @@
 /* ── Catalog Header ── */
 /* Acordate de cambiar .catalog-header por el nombre de tu clase real si es distinto */
 .catalog-header {
-  background: linear-gradient(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.95)), url('imagenes/foto4.jpg');
+  background: linear-gradient(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.95)), url('imagenes/foto1.webp');
   background-size: cover;
   background-position: center;
   position: relative;
@@ -896,8 +896,10 @@
     max-height: none;
   }
 
+  /* El hueco de abajo es para el botón redondo, que también cierra el panel */
   .cart-sidebar.open {
     display: flex;
+    padding-bottom: 100px;
   }
 
   .cart-fab {

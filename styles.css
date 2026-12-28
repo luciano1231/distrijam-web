@@ -45,8 +45,8 @@
   --rail-active-bg: #1D4ED8;
   --rail-active-text: #FFFFFF;
   --rail-count-bg: #F1F5F9;
-  --rail-count-text: #64748B;
-  --rail-active-count-bg: rgba(255, 255, 255, 0.25);
+  --rail-count-text: #475569;
+  --rail-active-count-bg: rgba(255, 255, 255, 0.14);
   --rail-active-count-text: #FFFFFF;
 
   --font: 'Inter', sans-serif;
@@ -999,18 +999,25 @@ ul {
 
 /* Acá tenés que poner los nombres reales de tus 3 fotos */
 .hero-slider .slide-1 {
-  background-image: url('imagenes/foto1.jpg');
+  background-image: url('imagenes/foto1.webp');
   animation-delay: 0s;
 }
 
 .hero-slider .slide-2 {
-  background-image: url('imagenes/foto2.jpg');
+  background-image: url('imagenes/foto2.webp');
   animation-delay: 5s;
 }
 
 .hero-slider .slide-3 {
-  background-image: url('imagenes/foto3.jpg');
+  background-image: url('imagenes/foto3.webp');
   animation-delay: 10s;
+}
+
+/* En el celular sólo se ve el centro de la foto: va recortada y pesa la mitad */
+@media (max-width: 640px) {
+  .hero-slider .slide-1 { background-image: url('imagenes/foto1-celu.webp'); }
+  .hero-slider .slide-2 { background-image: url('imagenes/foto2-celu.webp'); }
+  .hero-slider .slide-3 { background-image: url('imagenes/foto3-celu.webp'); }
 }
 
 /* La animación que controla la opacidad y el zoom */

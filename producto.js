@@ -115,6 +115,12 @@ function renderProduct(p, categorias = {}) {
     images.forEach((imgSrc, idx) => {
       const thumb = document.createElement('img');
       thumb.src = imgSrc;
+      thumb.alt = `${p.name}, foto ${idx + 1}`;
+      thumb.tabIndex = 0;
+      thumb.setAttribute('role', 'button');
+      thumb.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); thumb.click(); }
+      });
       thumb.className = `thumb-img ${idx === 0 ? 'active' : ''}`;
       
       thumb.addEventListener('click', () => {

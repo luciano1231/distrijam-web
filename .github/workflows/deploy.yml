@@ -60,6 +60,8 @@ jobs:
           **/.git*/**
           **/node_modules/**
           tests/**
+          scripts/**
+          test.js
           PRODUCT.md
           DESIGN.md
           .impeccable/**
@@ -85,6 +87,8 @@ jobs:
           **/.git*/**
           **/node_modules/**
           tests/**
+          scripts/**
+          test.js
           PRODUCT.md
           DESIGN.md
           .impeccable/**
@@ -108,24 +112,33 @@ jobs:
           **/.git*/**
           **/node_modules/**
           tests/**
+          scripts/**
+          test.js
           PRODUCT.md
           DESIGN.md
           .impeccable/**
+
+    # Encabezados de seguridad, una sola dirección (https sin www) y archivos
+    # internos cerrados. Se suma al .htaccess que ya haya en el hosting; si la
+    # web deja de responder como antes, se vuelve atrás solo.
+    - name: Reglas de seguridad en el .htaccess (main)
+      if: github.ref_name == 'main'
+      env:
+        FTP_SERVER: ${{ secrets.FTP_SERVER }}
+        FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+        FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      run: bash scripts/publicar_htaccess.sh
 
     # ══════════ Rama de prueba -> Subcarpeta aislada con despliegue FTPS resiliente ══════════
     - name: Preparar .htaccess para entorno de prueba
       if: github.ref_name != 'main'
       run: |
-        cat > .htaccess <<'HT'
+        cp scripts/htaccess-seguridad.txt .htaccess
+        cat >> .htaccess <<'HT'
         <IfModule mod_headers.c>
           Header set X-Robots-Tag "noindex, nofollow"
-          Header always set X-Frame-Options "SAMEORIGIN"
-          Header always set X-Content-Type-Options "nosniff"
-          Header always set Referrer-Policy "strict-origin-when-cross-origin"
         </IfModule>
         <IfModule mod_rewrite.c>
-          RewriteEngine On
-          RewriteRule ^(datos|limite|api_erp)\.php$ - [F,L]
           RewriteCond %{REQUEST_FILENAME} !-f
           RewriteRule ^imagenes/(.*)$ /imagenes/$1 [L]
         </IfModule>

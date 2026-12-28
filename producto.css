@@ -168,3 +168,16 @@
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* En el celular las tres pestañas no entraban y corrían toda la página */
+@media (max-width: 640px) {
+  .catalog-grid-wrapper { min-width: 0; }
+  .tabs-header .tab-btn {
+    min-width: 0;
+    padding: 14px 6px;
+    font-size: 0.85rem;
+    line-height: 1.25;
+  }
+}
+
+#btn-add-to-cart { justify-content: center; }

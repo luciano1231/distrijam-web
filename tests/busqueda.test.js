@@ -42,6 +42,34 @@ prueba('los caracteres especiales no rompen la búsqueda', () => {
 });
 prueba('campos vacíos o nulos', () => assert.ok(!coincideBusqueda([null, undefined, ''], 'x')));
 
+// Buscador del catálogo público (app.js) sobre el productos.json real
+const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const catalogo = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'productos.json'), 'utf8'));
+const { coincide, agrupar, categorias } = new Function(`${app.slice(app.indexOf('const DISTRIJAM_CATEGORIAS'), app.indexOf('function distrijamEstilosMenu'))}; return { coincide: distrijamCoincide, agrupar: distrijamAgruparMenu, categorias: DISTRIJAM_CATEGORIAS };`)();
+const busca = (q, frase) => catalogo.filter((p) => coincide(p, q, frase)).map((p) => p.id);
+
+console.log('Catálogo público');
+prueba('encuentra por medida, escrita de cualquier forma', () => {
+  assert.deepStrictEqual(busca('tirafondo 3/8'), ['tirafondo']);
+  assert.ok(busca('3/8 X 4').length > 0);
+  assert.deepStrictEqual(busca('3/8x4'), busca('3/8 X 4'));
+  assert.deepStrictEqual(busca('1 1/2'), busca('1.1/2'));
+});
+prueba('lo que no existe no trae nada', () => {
+  assert.deepStrictEqual(busca('zzz'), []);
+  assert.deepStrictEqual(busca('13/99'), []);
+});
+prueba('cada enlace del menú trae justo su grupo', () => {
+  Object.keys(categorias).forEach((cat) => {
+    agrupar(catalogo.filter((p) => p.category === cat), cat).forEach((g) => {
+      const q = (g.href || '').match(/[?&]q=([^&]+)&f=1/);
+      if (!q) return;
+      const trae = catalogo.filter((p) => p.category === cat && coincide(p, decodeURIComponent(q[1]), true)).map((p) => p.id);
+      assert.deepStrictEqual(trae.sort(), g.items.map((p) => p.id).sort(), g.label);
+    });
+  });
+});
+
 console.log('Cantidades');
 prueba('acepta coma y punto', () => {
   assert.strictEqual(leerCant('0,5'), 0.5);
