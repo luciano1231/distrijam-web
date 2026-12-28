@@ -16,6 +16,7 @@ let products = [];
 let activeFilter = 'all';
 let activeSubFilter = 'all';
 let searchQuery = '';
+let searchFrase = false; // el texto vino de un enlace del menú: se busca tal cual
 
 // ── Load products ─────────────────────────────────────
 async function loadProducts() {
@@ -146,13 +147,7 @@ function getFilteredProducts() {
   }
 
   if (searchQuery) {
-    const q = searchQuery.toLowerCase();
-    list = list.filter(p => {
-      const g = typeof distrijamGrupoAutoperforante === 'function' ? distrijamGrupoAutoperforante(p) : null;
-      return p.name.toLowerCase().includes(q)
-        || (p.description || '').toLowerCase().includes(q)
-        || (g && g.label.toLowerCase().includes(q));
-    });
+    list = list.filter(p => distrijamCoincide(p, searchQuery, searchFrase));
   }
 
   // En Autoperforantes ordenamos según el orden de familias TEL de la imagen
@@ -262,6 +257,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const qParam = urlParams.get('q');
   if (qParam) {
     searchQuery = qParam;
+    searchFrase = urlParams.get('f') === '1';
     if (searchInput) searchInput.value = qParam;
   }
 
@@ -273,6 +269,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (searchInput) {
     searchInput.addEventListener('input', () => {
       searchQuery = searchInput.value;
+      searchFrase = false;
       renderProducts();
     });
   }

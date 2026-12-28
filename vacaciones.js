@@ -89,7 +89,7 @@
     <button type="button" class="vac-x" data-cerrar aria-label="Cerrar">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
     </button>
-    <div class="vac-logo"><img src="Logo/LogoDistrijamCompleto.png" width="2292" height="500" alt="Distrijam"></div>
+    <div class="vac-logo"><img src="Logo/logo-web.webp" width="733" height="160" alt="Distrijam"></div>
     <svg class="vac-olas" viewBox="0 0 440 34" preserveAspectRatio="none" aria-hidden="true">
       <path class="vac-ola" fill="#7DD3FC" d="M-110 14q27.5-14 55 0t55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0v20H-110Z"/>
       <path class="vac-ola vac-ola2" fill="#1D4ED8" d="M-110 24q27.5-12 55 0t55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0 55 0v10H-110Z"/>

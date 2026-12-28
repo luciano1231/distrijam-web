@@ -1985,7 +1985,7 @@
       },
       {
         "id": "22021X8E",
-        "medida": "1X 8",
+        "medida": "1 X 8",
         "presentacion": "1 U.",
         "descripcion": "BULON G5 1X 8 X 1 U."
       },
@@ -2651,7 +2651,7 @@
       },
       {
         "id": "22021X5E",
-        "medida": "X 5",
+        "medida": "1 X 5",
         "presentacion": "1 U.",
         "descripcion": "BULON G51 X 5 X 1 U."
       }
@@ -4474,7 +4474,7 @@
     "brand": "Telé",
     "description": "Drywall punta aguja. Utilizado para vincular placas de yeso o madera a perfiles metalicos",
     "features": "ROSCA CHAPA, PUNTA AGUJA, CABEZA TROMPETA FRESADORA",
-    "applications": "UTILIZADO EN INDUSTRIA Y CONSTRUCCION PARA VINCULACION DE PERFILES DE ESPESOR SUPERIOR A 0.90mm",
+    "applications": "VINCULAR PLACAS DE YESO O MADERA A PERFILES METALICOS",
     "image": "imagenes/Fotos Nuevas/DRY PCL AGUJA.png",
     "images": [
       "imagenes/Fotos Nuevas/DRY PCL AGUJA.png",
@@ -6489,7 +6489,7 @@
   },
   {
     "id": "hexagonal-tipo-1-sin-aradela",
-    "name": "HEXAGONAL TIPO 1 (SIN ARADELA)",
+    "name": "HEXAGONAL TIPO 1 (SIN ARANDELA)",
     "category": "autoperforantes",
     "brand": "Telé",
     "description": "HEXAGONAL TIPO 1. Utilizado para techar chapa-perfil y fijaciones en metales en general",
@@ -7653,7 +7653,7 @@
   },
   {
     "id": "piton-del-10-con-tope-cerrado",
-    "name": "PITON DEL 10 CON TOPE  CERRADO",
+    "name": "PITON DEL 10 CON TOPE CERRADO",
     "category": "pitones",
     "brand": "Telé",
     "description": "Piton con tope",
@@ -8013,13 +8013,13 @@
   },
   {
     "id": "piton-del-con-tope-escuadra",
-    "name": "PITON DEL CON TOPE ESCUADRA",
+    "name": "PITON DEL 8 CON TOPE ESCUADRA",
     "category": "pitones",
     "brand": "Telé",
     "description": "Piton con tope",
     "features": "Consulte características técnicas de este producto.",
     "applications": "Ideal para fijaciones generales y uso industrial según medida.",
-    "image": "imagenes/Fotos Productos/PITON ESCUADRA SIN TOPE.webp",
+    "image": "imagenes/Fotos Productos/PITON ESCUADRA CON TOPE.webp",
     "variants": [
       {
         "id": "088C/TE",
@@ -8710,7 +8710,7 @@
     "name": "TARUGO PARA LADRILLO HUECO Nº 8 CON TOPE",
     "category": "tarugos",
     "brand": "Telé",
-    "description": "Tarugo para hormigon",
+    "description": "Tarugo para ladrillo hueco",
     "features": "Consulte características técnicas de este producto.",
     "applications": "Ideal para fijaciones generales y uso industrial según medida.",
     "image": "imagenes/Fotos Nuevas/TARUGO LADRILLO HUECO.png",

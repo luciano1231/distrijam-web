@@ -116,19 +116,19 @@ function renderCart() {
   if(footerEl) footerEl.style.display = 'block';
 
   itemsEl.innerHTML = cart.map(item => `
-    <div class="cart-item" data-id="${item.variantId}">
-      <img class="cart-item-img" src="${item.image}" alt="${item.name}"
+    <div class="cart-item" data-id="${distrijamEsc(item.variantId)}">
+      <img class="cart-item-img" src="${distrijamEsc(item.image)}" alt="${distrijamEsc(item.name)}"
            onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22><rect width=%2248%22 height=%2248%22 fill=%22%23222%22/><g fill=%22none%22 stroke=%22%23555%22 stroke-width=%221.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 transform=%22translate(17.28 17.28) scale(0.56)%22><rect width=%2218%22 height=%2218%22 x=%223%22 y=%223%22 rx=%222%22/><circle cx=%229%22 cy=%229%22 r=%222%22/><path d=%22m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21%22/></g></svg>'">
       <div class="cart-item-info">
-        <div class="cart-item-name" title="${item.name}">${item.name}</div>
-        <div class="cart-item-variant">${item.medida}${item.presentacion ? ` · ${item.presentacion}` : ''}</div>
+        <div class="cart-item-name" title="${distrijamEsc(item.name)}">${distrijamEsc(item.name)}</div>
+        <div class="cart-item-variant">${distrijamEsc(item.medida)}${item.presentacion ? ` · ${distrijamEsc(item.presentacion)}` : ''}</div>
         <div class="cart-item-qty">
-          <button class="qty-btn" data-action="dec" data-id="${item.variantId}">−</button>
+          <button class="qty-btn" data-action="dec" aria-label="Quitar uno" data-id="${distrijamEsc(item.variantId)}">−</button>
           <span class="qty-value">${item.qty}</span>
-          <button class="qty-btn" data-action="inc" data-id="${item.variantId}">+</button>
+          <button class="qty-btn" data-action="inc" aria-label="Agregar uno" data-id="${distrijamEsc(item.variantId)}">+</button>
         </div>
       </div>
-      <button class="cart-item-remove" data-id="${item.variantId}" title="Quitar" aria-label="Quitar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      <button class="cart-item-remove" data-id="${distrijamEsc(item.variantId)}" title="Quitar" aria-label="Quitar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </div>
   `).join('');
 
@@ -165,11 +165,12 @@ function openQuoteModal() {
   
   listEl.innerHTML = cart.map(item => `
     <div class="quote-product-row">
-      <span class="name">${item.name} (${item.medida}${item.presentacion ? ` · ${item.presentacion}` : ''})</span>
+      <span class="name">${distrijamEsc(item.name)} (${distrijamEsc(item.medida)}${item.presentacion ? ` · ${distrijamEsc(item.presentacion)}` : ''})</span>
       <span class="qty">× ${item.qty}</span>
     </div>
   `).join('');
   document.getElementById('quote-modal').classList.add('open');
+  document.getElementById('quote-name').focus({ preventScroll: true });
 }
 
 function formatCUIL(value) {
@@ -343,6 +344,10 @@ document.addEventListener('DOMContentLoaded', () => {
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) overlay.classList.remove('open');
     });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.modal-overlay.open').forEach(o => o.classList.remove('open'));
   });
 
   // Mobile FAB

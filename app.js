@@ -47,6 +47,7 @@ function showToast(message, type = 'info', duration = 3000) {
   if (!container) {
     container = document.createElement('div');
     container.className = 'toast-container';
+    container.setAttribute('role', 'status');
     document.body.appendChild(container);
   }
   const toast = document.createElement('div');
@@ -57,7 +58,8 @@ function showToast(message, type = 'info', duration = 3000) {
     info: ico('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>')
   };
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span> ${message}`;
+  toast.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span> `;
+  toast.append(message); // como texto: puede traer datos
   container.appendChild(toast);
   setTimeout(() => toast.remove(), duration);
 }
@@ -133,6 +135,49 @@ function distrijamEsc(str) {
   return String(str == null ? '' : str).replace(/[&<>"']/g, c => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
+}
+
+// ── Búsqueda de productos ─────────────────────────────
+// La usan el catálogo, la portada y los enlaces del menú. Encuentra por nombre
+// y también por medida, aunque se escriba distinto a la planilla: "3/8x4",
+// "3/8 X 4", "1 1/2" y "1.1/2" valen lo mismo.
+function distrijamNormBusqueda(texto) {
+  return distrijamSinTildes(texto)
+    .replace(/["”“'´º°]/g, ' ')
+    .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/(\d)[\s.]+(\d+\/\d)/g, '$1_$2')
+    .replace(/(\d)\s*x\s*(?=\d)/g, '$1x')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Un número tiene que coincidir desde el principio: "3/8" no trae "13/8"
+function distrijamTieneMedida(texto, medida) {
+  for (let i = texto.indexOf(medida); i >= 0; i = texto.indexOf(medida, i + 1)) {
+    if (i === 0 || !/[\d/._]/.test(texto[i - 1]) || !/^\d/.test(medida)) return true;
+  }
+  return false;
+}
+
+// $frase: sólo el texto tal cual (los enlaces del menú traen justo su grupo)
+function distrijamCoincide(producto, texto, frase = false) {
+  const q = String(texto || '').trim().toLowerCase();
+  if (!q) return true;
+  const grupo = distrijamGrupoAutoperforante(producto);
+  const campos = [producto.name, producto.description, grupo && grupo.label].map(c => String(c || ''));
+  if (campos.some(c => c.toLowerCase().includes(q))) return true;
+
+  const palabras = distrijamNormBusqueda(q).split(' ').filter(Boolean);
+  if (frase || !palabras.length) return false;
+  const texto_ = distrijamNormBusqueda([...campos, DISTRIJAM_CATEGORIAS[producto.category] || '', producto.brand || ''].join(' '));
+  const medidas = palabras.filter(w => /\d/.test(w));
+  if (!palabras.every(w => /\d/.test(w) || texto_.includes(w))) return false;
+  if (!medidas.length) return true;
+  // Todos los números en la misma medida (o en el nombre, como "Tarugo 8")
+  return (producto.variants || []).some(v => {
+    const m = distrijamNormBusqueda(v.medida);
+    return medidas.every(w => distrijamTieneMedida(m, w) || distrijamTieneMedida(texto_, w));
+  });
 }
 
 let _distrijamCrudo = null;
@@ -285,7 +330,7 @@ function distrijamAgruparMenu(lista, catId) {
 
   // El texto de búsqueda tiene que traer a todos los del grupo y a ninguno más
   // de la línea, con la misma regla que usa el buscador del catálogo.
-  const coincide = (p, q) => p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q);
+  const coincide = (p, q) => distrijamCoincide(p, q, true);
   const busqueda = (items) => {
     const otros = lista.filter(p => !items.includes(p));
     const w = items[0].name.split(/\s+/).filter(Boolean);
@@ -322,7 +367,7 @@ function distrijamAgruparMenu(lista, catId) {
     if (g.items.length > 1) {
       g.label = conRango(g);
       const q = busqueda(g.items);
-      g.href = `catalogo.html?cat=${encodeURIComponent(catId)}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+      g.href = `catalogo.html?cat=${encodeURIComponent(catId)}${q ? `&q=${encodeURIComponent(q)}&f=1` : ''}`;
     }
     return g;
   });
@@ -411,11 +456,7 @@ async function initHeroSearch() {
     const query = input.value.trim().toLowerCase();
     if (query.length < 2) return close();
 
-    const matches = catalog.filter(p =>
-      p.name.toLowerCase().includes(query) ||
-      (p.category && p.category.toLowerCase().includes(query)) ||
-      (p.variants || []).some(v => (v.medida || '').toLowerCase().includes(query))
-    ).slice(0, 6);
+    const matches = catalog.filter(p => distrijamCoincide(p, query)).slice(0, 6);
 
     if (matches.length === 0) {
       box.innerHTML = `<div class="suggestion-empty">Sin coincidencias directas. Presioná “Buscar” para ver todo el catálogo.</div>`;

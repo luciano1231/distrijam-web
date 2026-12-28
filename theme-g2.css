@@ -44,8 +44,8 @@ body.theme-g2 {
   --rail-active-bg: #1D4ED8;
   --rail-active-text: #FFFFFF;
   --rail-count-bg: #F1F5F9;
-  --rail-count-text: #64748B;
-  --rail-active-count-bg: rgba(255, 255, 255, 0.25);
+  --rail-count-text: #475569;
+  --rail-active-count-bg: rgba(255, 255, 255, 0.14);
   --rail-active-count-text: #FFFFFF;
 }
 
