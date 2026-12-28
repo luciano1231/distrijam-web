@@ -15,7 +15,8 @@
   RewriteRule ^test\.js$ - [F,L]
   # Una sola dirección: https y sin www. Se mira el aviso de Cloudflare porque
   # al hosting todo le llega igual; sin ese aviso no se redirige nada.
-  RewriteCond %{HTTP:CF-Visitor} "scheme\":\"http\"" [OR]
+  # Sin comillas en la condición: Apache no entiende \" y tira error 500.
+  RewriteCond %{HTTP:CF-Visitor} \bhttp\b [OR]
   RewriteCond %{HTTP_HOST} ^www\. [NC]
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
   RewriteRule ^ https://distrijam.com.ar%{REQUEST_URI} [R=301,L]
