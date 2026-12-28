@@ -57,6 +57,9 @@ async function abrir(nav, file, { query = '', confirmar = true } = {}) {
       w.alert = () => {};
       w.open = () => null;
       w.scrollTo = () => {};
+      // jsdom no trae las ventanas <dialog>
+      w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+      w.HTMLDialogElement.prototype.close = function () { this.open = false; };
       w.Element.prototype.scrollIntoView = function () {};
       w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
       w.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -78,11 +81,13 @@ async function abrir(nav, file, { query = '', confirmar = true } = {}) {
         }
         const r = await nav.fetch(new URL(url, w.location.href).href, opciones);
         const texto = await r.text();
-        return { ok: r.ok, status: r.status, headers: r.headers, json: async () => JSON.parse(texto), text: async () => texto };
+        return new Response(texto, { status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || '' } });
       };
     },
   });
   const pagina = { w: dom.window, d: dom.window.document, nav };
+  // Las preguntas del panel son ventanas propias: acá contestan solas
+  if (dom.window.DJ) dom.window.DJ.preguntar = async () => ((typeof confirmar === 'function' ? confirmar() : confirmar) ? { texto: '', marca: false } : null);
   await sleep(250);
   return pagina;
 }
@@ -412,7 +417,7 @@ const NUEVO = { nombre: 'Grampa Omega Test', categoria: 'tuercas', descripcion: 
     esperar(p.d.getElementById('admin-category-list').textContent.includes('Grampas'), 'no está en la lista');
   });
 
-  for (const [nombre, aviso, conImg] of [['Grampas', 'Ya existe', true], ['Remaches y Clavos', 'Ya existe', true], ['***', 'letras o números', true], ['Abrazaderas', 'imagen', false]]) {
+  for (const [nombre, aviso, conImg] of [['Grampas', 'Ya existe', true], ['Remaches', 'Ya existe', true], ['***', 'letras o números', true], ['Abrazaderas', 'imagen', false]]) {
     await prueba('Categorías', `Rechaza "${nombre}"${conImg ? '' : ' sin imagen'} con aviso`, async () => {
       const p = await abrir(admin, 'admin.html');
       await hasta(() => p.d.querySelectorAll('.admin-product-row').length > 0, 'no cargó');
@@ -495,15 +500,22 @@ const NUEVO = { nombre: 'Grampa Omega Test', categoria: 'tuercas', descripcion: 
     await admin.api('catalogo_base', { id: base0.id, name: base0.name });
   });
 
-  await prueba('Seguridad', 'Con la sesión vencida avisa y no guarda', async () => {
+  await prueba('Seguridad', 'Con la sesión vencida pide la clave y sigue sin perder lo cargado', async () => {
     const nav = new Navegador('vence'); await nav.entrar();
     const p = await abrir(nav, 'admin.html');
     await hasta(() => p.d.querySelectorAll('.admin-product-row').length > 0, 'no cargó');
-    await nav.api('salir');
+    await nav.api('salir', {});
     await llenarProducto(p, NUEVO);
-    await guardar(p);
-    esperar(toasts(p.d).some(t => t.includes('sesión venció')), toasts(p.d).join(' | '));
-    esperar(!(await publico()).productos.some(x => x.name === NUEVO.nombre), 'guardó');
+    p.d.getElementById('add-product-form').requestSubmit();
+    await hasta(() => p.d.getElementById('dj-cla'), 'no pidió la contraseña');
+    esperar(!(await publico()).productos.some(x => x.name === NUEVO.nombre), 'guardó sin sesión');
+    // Al volver a entrar, lo que estaba cargado se guarda solo
+    p.d.getElementById('dj-cla').value = 'prueba123';
+    p.d.querySelector('.dj-caja').requestSubmit();
+    await hasta(async () => (await publico()).productos.some(x => x.name === NUEVO.nombre), 'no siguió después de entrar');
+    await nav.entrar();
+    const creado = (await publico()).productos.find(x => x.name === NUEVO.nombre);
+    await nav.api('catalogo_producto_borrar', { id: creado.id });
   });
 
   // ═══════════ General ═══════════

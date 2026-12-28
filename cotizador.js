@@ -2,11 +2,12 @@
    DISTRIJAM — cotizador.js
    Pedidos a cotizar dentro del panel de administración.
 
-   El sitio no tiene servidor, así que:
-   - El pedido llega dentro del mensaje de WhatsApp, codificado. El
-     administrador pega ese código acá y se reconstruye el remito.
-   - La lista de precios NO se publica: se importa desde la computadora
-     del administrador y queda en este navegador. El cliente nunca la ve.
+   - Los pedidos del catálogo web y lo que se les cotiza viven en el
+     servidor: todas las computadoras ven lo mismo. Este navegador guarda
+     una copia para abrir rápido y no perder lo hecho si se corta internet;
+     lo que no se pudo mandar queda marcado y se manda solo al volver.
+   - El código de WhatsApp (DJ1.…) sigue sirviendo para cargar un pedido a mano.
+   - La lista de precios NO se publica: el cliente nunca la ve.
    ====================================================== */
 
 const COT_SCOPE = (() => {
@@ -16,7 +17,8 @@ const COT_SCOPE = (() => {
 const COT_PRECIOS_KEY = 'distrijam_precios' + COT_SCOPE;
 const COT_PEDIDOS_KEY = 'distrijam_pedidos' + COT_SCOPE;
 
-const EMPRESA = {
+// Los datos salen de Configuración; esto queda para cuando todavía no se cargaron
+const EMPRESA_DEFECTO = {
   nombre: 'DISTRIJAM S.A.',
   direccion: 'IBERA 1740',
   localidad: 'Corrientes',
@@ -52,7 +54,15 @@ const CONDICIONES_IVA = [
 
 let cotClientes = {};
 
-const DIAS_VALIDEZ = 7;
+const cotConfig = () => ((window.Erp && window.Erp.config && window.Erp.config()) || {});
+function cotEmpresa() {
+  const cfg = cotConfig();
+  const e = { ...EMPRESA_DEFECTO };
+  Object.entries({ nombre: 'empresa', direccion: 'direccion', localidad: 'localidad', telefono: 'telefono', email: 'email', cuit: 'cuit', dgr: 'dgr', inicioActividades: 'inicioActividades', condicionIva: 'condicionIva' })
+    .forEach(([k, de]) => { if (cfg[de]) e[k] = cfg[de]; });
+  return e;
+}
+const cotDiasValidez = () => Number(cotConfig().diasValidez) || 7;
 
 let cotPrecios = {};
 let cotCatalogo = {};   // variantId -> { nombre, medida, presentacion, descripcion }
@@ -60,6 +70,8 @@ let cotPedidoAbierto = null;
 let cotFiltro = 'todos';
 let cotFiltroCliente = null;   // clave de CUIT, o null
 let cotBusquedaCliente = '';
+let cotSucio = false;          // el pedido abierto tiene cambios sin guardar
+let cotTope = 40;              // tarjetas a la vista
 
 const ESTADOS = {
   pendiente: 'Pendiente',
@@ -105,14 +117,22 @@ function cotLeerPrecios() {
   catch (e) { return {}; }
 }
 function cotGuardarPrecios(obj) {
-  localStorage.setItem(COT_PRECIOS_KEY, JSON.stringify(obj));
+  try { localStorage.setItem(COT_PRECIOS_KEY, JSON.stringify(obj)); } catch (e) { /* sin lugar: quedan en memoria */ }
 }
+const cotCuantos = (n, uno, varios) => `${Number(n).toLocaleString('es-AR')} ${n === 1 ? uno : varios}`;
+let cotMemoria = null; // por si el navegador no deja guardar
 function cotLeerPedidos() {
-  try { return JSON.parse(localStorage.getItem(COT_PEDIDOS_KEY) || '[]'); }
-  catch (e) { return []; }
+  if (cotMemoria) return cotMemoria.slice();
+  try {
+    const l = JSON.parse(localStorage.getItem(COT_PEDIDOS_KEY) || '[]');
+    return Array.isArray(l) ? l : [];
+  } catch (e) { return []; }
 }
 function cotGuardarPedidos(lista) {
-  localStorage.setItem(COT_PEDIDOS_KEY, JSON.stringify(lista));
+  try {
+    localStorage.setItem(COT_PEDIDOS_KEY, JSON.stringify(lista));
+    cotMemoria = null;
+  } catch (e) { cotMemoria = lista.slice(); }
 }
 
 /* ── Catálogo: resuelve id de variante -> datos del producto ── */
@@ -225,12 +245,17 @@ function cotDatosCliente(pedido) {
   };
 }
 
-async function cotGuardarCliente() {
+function cotLeerFormCliente() {
   const datos = {};
   CAMPOS_CLIENTE.forEach(({ campo }) => {
     const inp = document.getElementById('cli-' + campo);
     datos[campo] = inp ? inp.value.trim() : '';
   });
+  return datos;
+}
+
+async function cotGuardarCliente() {
+  const datos = cotLeerFormCliente();
 
   // El CUIL es único y manda: el que figura en el formulario es la
   // identidad del cliente. Si el pedido llegó con otro (mal escrito),
@@ -258,8 +283,9 @@ async function cotGuardarCliente() {
       showToast(r.error || 'No se pudo guardar el cliente', 'error');
       return;
     }
-    cotClientes[datos.clave] = datos;
+    cotClientes[datos.clave] = { ...(cotClientes[datos.clave] || {}), ...datos };
     showToast('Cliente guardado', 'success');
+    if (window.Erp) window.Erp.recargar();
     cotRenderClientes();
   } catch (e) {
     showToast('No hay conexión con el servidor', 'error');
@@ -282,29 +308,51 @@ async function cotNumeroPresupuesto(ref) {
 }
 
 /* ── Totales ──────────────────────────────────────── */
-const IVA_PCT = 21; // se aplica sobre el subtotal ya bonificado
+const cotIvaPct = () => Number(cotConfig().ivaPct ?? 21); // se aplica sobre el subtotal ya bonificado
+
+/* Política comercial del cliente (bonificación y percepción IIBB), con la misma
+   regla que el ERP y el servidor. Sin ERP cargado no se aplica nada. */
+function cotReglasCliente(pedido) {
+  const cli = cotBuscarCliente(pedido && pedido.cliente && pedido.cliente.cuil) || {};
+  const prov = cli.provincia || (pedido && pedido.cliente && pedido.cliente.provincia) || '';
+  const reg = (window.Erp && typeof window.Erp.reglasComerciales === 'function')
+    ? window.Erp.reglasComerciales(cli, prov)
+    : { descuentoPct: 0, percepcionPct: 0, percepcionJurisdiccion: '' };
+  const bonif = Number(reg.descuentoPct) > 0 ? Number(reg.descuentoPct) : (Number(cli.descuentoHabitual) || 0);
+  return { cli, bonif, percepcionPct: Number(reg.percepcionPct) || 0, percepcionJurisdiccion: reg.percepcionJurisdiccion || '' };
+}
+
+const cotR2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 function cotTotales(pedido) {
   const subtotal = pedido.items.reduce((s, it) => s + (Number(it.precio) || 0) * (Number(it.qty) || 0), 0);
   const pct = Math.min(Math.max(Number(pedido.descuento) || 0, 0), 100);
   const descuento = subtotal * (pct / 100);
   const neto = subtotal - descuento;
-  const iva = neto * IVA_PCT / 100;
-  return { subtotal, pct, descuento, neto, iva, total: neto + iva };
+  const iva = neto * cotIvaPct() / 100;
+  const reg = cotReglasCliente(pedido);
+  const percepcion = cotR2(neto * reg.percepcionPct / 100);
+  return {
+    subtotal, pct, descuento, neto, iva,
+    percepcion, percepcionPct: reg.percepcionPct, percepcionJurisdiccion: reg.percepcionJurisdiccion,
+    total: neto + iva + percepcion,
+  };
 }
+
+// Cantidades fraccionadas (0,5 / 2,25): coma o punto, hasta 3 decimales
+function cotLeerCant(v) {
+  const n = Number(String(v == null ? '' : v).trim().replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : 0;
+}
+const cotFmtCant = (n) => (Number(n) || 0).toLocaleString('es-AR', { maximumFractionDigits: 3 });
 
 /* ── Lista de precios ─────────────────────────────── */
 function cotRenderEstadoPrecios() {
   const el = document.getElementById('cot-price-status');
   if (!el) return;
   const n = Object.keys(cotPrecios).length;
-  if (n === 0) {
-    el.className = 'cot-price-status cot-price-status--off';
-    el.innerHTML = `<strong>Sin lista de precios.</strong> Cargala con <strong>Actualizar lista de precios</strong>.`;
-  } else {
-    el.className = 'cot-price-status cot-price-status--on';
-    el.innerHTML = `<strong>Precios cargados:</strong> ${n} artículos.`;
-  }
+  el.className = 'cot-price-status cot-price-status--' + (n ? 'on' : 'off');
+  el.textContent = n ? `${n.toLocaleString('es-AR')} precios cargados` : 'Sin lista de precios';
 }
 
 /* Sube la lista al servidor: queda disponible en cualquier navegador desde
@@ -416,12 +464,13 @@ function cotRenderClientes() {
 
   const todos = cotClientesConPedidos();
   const lista = todos.filter(c => cotCoincideCliente(c, cotBusquedaCliente));
+  const visibles = lista.slice(0, cotBusquedaCliente ? 60 : 25);
 
   const contador = document.getElementById('cot-buscar-n');
   if (contador) {
     contador.textContent = cotBusquedaCliente
       ? `${lista.length} de ${todos.length}`
-      : (todos.length ? `${todos.length} cliente(s)` : '');
+      : (todos.length ? cotCuantos(todos.length, 'cliente', 'clientes') : '');
   }
 
   if (cotBusquedaCliente && lista.length === 0) {
@@ -435,7 +484,7 @@ function cotRenderClientes() {
     cont.innerHTML = `<div class="cot-empty">
       <p><strong>Todavía no hay clientes.</strong></p>
       <p>Aparecen solos cuando llega un pedido, y podés completar sus datos
-         fiscales abriendo el remito.</p>
+         fiscales abriendo el pedido.</p>
     </div>`;
     return;
   }
@@ -449,12 +498,12 @@ function cotRenderClientes() {
           <th>WhatsApp</th>
           <th>Localidad</th>
           <th>Vendedor</th>
-          <th class="cot-td-num">Remitos</th>
-          <th></th>
+          <th class="cot-td-num">Pedidos</th>
+          <th><span class="sr-only">Acciones</span></th>
         </tr>
       </thead>
       <tbody>
-        ${lista.map(c => `
+        ${visibles.map(c => `
           <tr${cotFiltroCliente === c.clave ? ' class="cot-cli-activo"' : ''}>
             <td>
               <div class="cot-cli-nom">${escapeHtml(c.datos.nombre || 'Sin nombre')}</div>
@@ -468,12 +517,12 @@ function cotRenderClientes() {
             <td class="cot-td-num"><strong>${c.pedidos}</strong></td>
             <td class="cot-td-num">
               <button type="button" class="cot-ver-remitos" data-clave="${escapeHtml(c.clave)}">
-                ${cotFiltroCliente === c.clave ? 'Ver todos' : 'Ver remitos'}
+                ${cotFiltroCliente === c.clave ? 'Quitar filtro' : 'Ver pedidos'}
               </button>
             </td>
           </tr>`).join('')}
       </tbody>
-    </table>`;
+    </table>${lista.length > visibles.length ? `<p class="erp-nota">Se muestran ${visibles.length} de ${lista.length}. Usá el buscador para encontrar el resto.</p>` : ''}`;
 
   cont.querySelectorAll('.cot-ver-remitos').forEach(b => {
     b.addEventListener('click', () => {
@@ -481,8 +530,8 @@ function cotRenderClientes() {
       cotFiltro = 'todos';
       cotRenderClientes();
       cotRenderLista();
-      const seccion = document.getElementById('cot-list');
-      if (seccion) seccion.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // La lista de pedidos está en Ventas
+      if (cotFiltroCliente && window.Erp) window.Erp.cambiarVista('ventas', 'cotizador');
     });
   });
 }
@@ -497,7 +546,7 @@ function cotRenderFiltros(pedidos) {
     if (cotFiltroCliente) {
       const c = cotClientes[cotFiltroCliente] || {};
       const nombre = c.nombre || (pedidos[0] && pedidos[0].cliente.nombre) || cotFiltroCliente;
-      aviso.innerHTML = `Mostrando sólo los remitos de <strong>${escapeHtml(nombre)}</strong>
+      aviso.innerHTML = `Mostrando sólo los pedidos de <strong>${escapeHtml(nombre)}</strong>
         <button type="button" id="cot-quitar-filtro">Ver todos</button>`;
       aviso.style.display = 'flex';
       const quitar = document.getElementById('cot-quitar-filtro');
@@ -531,14 +580,14 @@ function cotRenderFiltros(pedidos) {
   });
 }
 
-function cotCambiarEstado(ref, estado) {
+async function cotCambiarEstado(ref, estado) {
   const lista = cotLeerPedidos();
   const p = lista.find(x => x.ref === ref);
   if (!p) return;
   cotRegistrarEstado(p, estado);
+  p.pendiente = true;
   cotGuardarPedidos(lista);
-  cotSyncPedidoServidor(p);
-  // El remito abierto es otra copia: si no se le pasa el historial, al
+  // El pedido abierto es otra copia: si no se le pasa el historial, al
   // guardarlo después pisaría el cambio recién anotado.
   if (cotPedidoAbierto && cotPedidoAbierto.ref === ref) {
     cotPedidoAbierto.estado = p.estado;
@@ -546,7 +595,7 @@ function cotCambiarEstado(ref, estado) {
     cotRenderHistorial();
   }
   cotRenderLista();
-  showToast(`${ref}: ${ESTADOS[estado].toLowerCase()}`, 'success');
+  if (await cotEnviar(ref)) showToast(`${ref}: ${ESTADOS[estado].toLowerCase()}`, 'success');
 }
 
 function cotRenderLista() {
@@ -566,10 +615,10 @@ function cotRenderLista() {
   if (todos.length === 0) {
     cont.innerHTML = `
       <div class="cot-empty">
-        <div class="cot-empty-icon">🧾</div>
+        <div class="cot-empty-icon">${DJ.icono('pedido', 38)}</div>
         <p><strong>Todavía no hay pedidos cargados.</strong></p>
         <p>Cuando un cliente envía su pedido por WhatsApp, el mensaje incluye un
-           código que empieza con <code>DJ1.</code> Pegalo arriba para abrir el remito.</p>
+           código que empieza con <code>DJ1.</code> Pegalo arriba para abrirlo.</p>
       </div>`;
     return;
   }
@@ -579,22 +628,24 @@ function cotRenderLista() {
     return;
   }
 
-  cont.innerHTML = pedidos.map(p => {
+  cont.innerHTML = pedidos.slice(0, cotTope).map(p => {
     const t = cotTotales(p);
-    const unidades = p.items.reduce((s, it) => s + it.qty, 0);
+    const unidades = cotFmtCant(p.items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
     return `
       <article class="cot-card" data-ref="${escapeHtml(p.ref)}">
         <div class="cot-card-main">
           <div class="cot-card-ref">
             <span class="cot-ref">${escapeHtml(p.ref)}</span>
             <span class="cot-estado cot-estado--${escapeHtml(p.estado)}">${ESTADOS[p.estado] || 'Pendiente'}</span>
+            ${p.ventaNumero ? `<span class="cot-estado cot-estado--venta">${escapeHtml(p.ventaNumero)}</span>` : ''}
+            ${p.pendiente ? '<span class="cot-estado cot-estado--sinenviar" title="Se manda solo cuando vuelva la conexión">Sin enviar</span>' : ''}
           </div>
           <div class="cot-card-cliente">
             <strong>${escapeHtml(p.cliente.nombre || 'Sin nombre')}</strong>
             <span>CUIL ${escapeHtml(p.cliente.cuil || '—')}</span>
           </div>
           <div class="cot-card-meta">
-            Pedido ${fechaHora(p.fecha)} · ${p.items.length} ítem(s) · ${unidades} unidades
+            Pedido ${fechaHora(p.fecha)} · ${cotCuantos(p.items.length, 'artículo', 'artículos')} · ${cotFmtCant(unidades)} unidades
             ${cotCuandoEstado(p, p.estado) ? `<br>${ESTADOS[p.estado]} ${fechaHora(cotCuandoEstado(p, p.estado))}` : ''}
           </div>
         </div>
@@ -606,12 +657,14 @@ function cotRenderLista() {
               ${Object.entries(ESTADOS).map(([c, e]) =>
                 `<option value="${c}"${p.estado === c ? ' selected' : ''}>${e}</option>`).join('')}
             </select>
-            <button type="button" class="btn btn-primary cot-open" data-ref="${escapeHtml(p.ref)}">Abrir remito</button>
-            <button type="button" class="cot-del" data-ref="${escapeHtml(p.ref)}" title="Eliminar pedido">✕</button>
+            <button type="button" class="btn btn-primary cot-open" data-ref="${escapeHtml(p.ref)}">Abrir pedido</button>
+            <button type="button" class="cot-del" data-ref="${escapeHtml(p.ref)}" title="Eliminar pedido" aria-label="Eliminar el pedido ${escapeHtml(p.ref)}">${DJ.icono('borrar', 16)}</button>
           </div>
         </div>
       </article>`;
-  }).join('');
+  }).join('') + (pedidos.length > cotTope ? `<div class="erp-mas"><span>Se muestran ${cotTope} de ${pedidos.length} pedidos</span><button type="button" class="erp-btn" id="cot-mas">Ver 40 más</button></div>` : '');
+  const mas = document.getElementById('cot-mas');
+  if (mas) mas.addEventListener('click', () => { cotTope += 40; cotRenderLista(); });
 
   cont.querySelectorAll('.cot-open').forEach(b => {
     b.addEventListener('click', () => cotAbrir(b.dataset.ref));
@@ -624,15 +677,31 @@ function cotRenderLista() {
   });
 }
 
-function cotEliminar(ref) {
-  if (!confirm(`¿Eliminar el pedido ${ref}? Esta acción no se puede deshacer.`)) return;
-  cotGuardarPedidos(cotLeerPedidos().filter(p => p.ref !== ref));
-  fetch('api.php?a=pedido_borrar', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ref })
-  }).catch(() => {});
+async function cotEliminar(ref) {
+  const p = cotLeerPedidos().find(x => x.ref === ref);
+  if (!p) return;
+  if (!await DJ.preguntar({
+    titulo: `Eliminar el pedido ${ref}`,
+    texto: `De ${p.cliente.nombre || 'sin nombre'}. Se saca de todas las computadoras.${p.ventaNumero ? ` La venta ${p.ventaNumero} no se toca.` : ''}`,
+    si: 'Eliminar',
+  })) return;
+  try {
+    const res = await fetch('api.php?a=pedido_borrar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref })
+    });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok || !r.ok) throw new Error(r.error || 'No se pudo eliminar el pedido.');
+  } catch (e) {
+    if (cotHayServidor) {
+      showToast(escapeHtml(e instanceof TypeError ? 'Sin conexión: no se eliminó.' : e.message), 'error');
+      return;
+    }
+  }
+  cotGuardarPedidos(cotLeerPedidos().filter(x => x.ref !== ref));
   cotRenderLista();
+  cotRenderClientes();
   showToast(`Pedido ${ref} eliminado`, 'info');
 }
 
@@ -641,21 +710,48 @@ function cotAbrir(ref) {
   const pedido = cotLeerPedidos().find(p => p.ref === ref);
   if (!pedido) return;
   cotPedidoAbierto = pedido;
+  cotSucio = false;
   cotRenderDetalle();
-  document.getElementById('cot-modal').classList.add('open');
+  const m = document.getElementById('cot-modal');
+  m.classList.add('open');
+  document.body.classList.add('erp-con-ventana');
+  const cerrar = m.querySelector('.cot-modal-close');
+  if (cerrar) cerrar.focus();
 }
 
-function cotCerrar() {
+async function cotCerrar(forzar) {
+  if (!cotPedidoAbierto) return;
+  if (forzar !== true && cotSucio && !await DJ.preguntar({
+    titulo: 'Hay cambios sin guardar', texto: 'Si cerrás ahora, se pierde lo que cambiaste en este pedido.', si: 'Cerrar sin guardar', no: 'Seguir editando',
+  })) return;
   document.getElementById('cot-modal').classList.remove('open');
+  document.body.classList.remove('erp-con-ventana');
   cotPedidoAbierto = null;
+  cotSucio = false;
 }
 
 function cotRenderDetalle() {
   const p = cotPedidoAbierto;
   if (!p) return;
+  // Bonificación habitual del cliente: se propone sola mientras no se haya tocado a mano
+  if (!p.descuentoManual && !(Number(p.descuento) > 0)) {
+    const reg = cotReglasCliente(p);
+    if (reg.bonif > 0) p.descuento = reg.bonif;
+  }
   const t = cotTotales(p);
 
   document.getElementById('cot-modal-ref').textContent = p.ref;
+  document.getElementById('cot-iva-lbl').textContent = `IVA ${String(cotIvaPct()).replace('.', ',')}%`;
+  const sinPrecio = p.items.filter(it => !(Number(it.precio) > 0)).length;
+  document.getElementById('cot-foot-hint').textContent = [
+    sinPrecio ? `${cotCuantos(sinPrecio, 'artículo sin precio: completalo', 'artículos sin precio: completalos')} antes de mandar el presupuesto.` : 'Precios de la lista vigente, sin IVA.',
+    p.por ? `Última modificación: ${p.por}.` : '',
+  ].filter(Boolean).join(' ');
+  const btnVta = document.getElementById('cot-confirmar-venta');
+  if (btnVta) {
+    btnVta.disabled = !!p.ventaId;
+    btnVta.textContent = p.ventaId ? `Ya es la ${p.ventaNumero || 'venta'}` : 'Confirmar venta';
+  }
 
   // Datos fiscales editables: se guardan por CUIT y se reusan la próxima vez
   const datos = cotDatosCliente(p);
@@ -686,6 +782,7 @@ function cotRenderDetalle() {
 
   const btnCli = document.getElementById('cot-cli-guardar');
   if (btnCli) btnCli.addEventListener('click', cotGuardarCliente);
+  cajaCliente.querySelectorAll('input,select').forEach(x => x.addEventListener('input', () => { cotSucio = true; }));
 
   // Al escribir un CUIL que ya tiene un cliente guardado, se traen sus datos
   const inpCuit = document.getElementById('cli-cuit');
@@ -721,7 +818,7 @@ function cotRenderDetalle() {
   document.getElementById('cot-modal-items').innerHTML = p.items.map((it, i) => {
     const stk = (window.Erp && typeof window.Erp.getStock === 'function') ? window.Erp.getStock(it.variantId) : null;
     const stkHtml = stk !== null
-      ? `<span class="erp-badge ${stk >= it.qty ? 'erp-badge--ok' : (stk > 0 ? 'erp-badge--warn' : 'erp-badge--danger')}" style="margin-left:6px;">Stock: ${stk}</span>`
+      ? `<span class="erp-badge ${stk >= it.qty ? 'erp-badge--ok' : (stk > 0 ? 'erp-badge--warn' : 'erp-badge--danger')}" style="margin-left:6px;">Stock: ${cotFmtCant(stk)}</span>`
       : '';
     return `
     <tr${it.sinPrecio && !it.precio ? ' class="cot-row-warn"' : ''}>
@@ -731,10 +828,10 @@ function cotRenderDetalle() {
         <div class="cot-item-meta">${escapeHtml(it.medida)}${it.presentacion ? ' · ' + escapeHtml(it.presentacion) : ''}${stkHtml}</div>
       </td>
       <td class="cot-td-num">
-        <input type="number" min="1" step="1" value="${it.qty}" data-i="${i}" class="cot-input cot-qty" />
+        <input type="text" inputmode="decimal" value="${escapeHtml(String(it.qty).replace('.', ','))}" data-i="${i}" class="cot-input cot-qty" aria-label="Cantidad de ${escapeHtml(it.nombre)}" />
       </td>
       <td class="cot-td-num">
-        <input type="number" min="0" step="0.01" value="${it.precio || ''}" placeholder="0.00" data-i="${i}" class="cot-input cot-precio" />
+        <input type="number" min="0" step="0.01" value="${it.precio || ''}" placeholder="0,00" data-i="${i}" class="cot-input cot-precio" aria-label="Precio unitario de ${escapeHtml(it.nombre)}" />
       </td>
       <td class="cot-td-num cot-linea" data-line="${i}">${money(it.precio * it.qty)}</td>
     </tr>`;
@@ -747,7 +844,10 @@ function cotRenderDetalle() {
   document.querySelectorAll('.cot-qty').forEach(inp => {
     inp.addEventListener('input', () => {
       const i = Number(inp.dataset.i);
-      cotPedidoAbierto.items[i].qty = Math.max(1, Number(inp.value) || 1);
+      const cant = cotLeerCant(inp.value);
+      inp.classList.toggle('erp-input--error', !cant);
+      if (!cant) return;
+      cotPedidoAbierto.items[i].qty = cant;
       cotActualizar();
     });
   });
@@ -805,6 +905,12 @@ function cotRenderTotales(t) {
   document.getElementById('cot-subtotal').textContent = money(t.subtotal);
   document.getElementById('cot-descuento').textContent = t.descuento > 0 ? '− ' + money(t.descuento) : money(0);
   document.getElementById('cot-iva').textContent = money(t.iva);
+  const filaPerc = document.getElementById('cot-percep-row');
+  if (filaPerc) {
+    filaPerc.hidden = !(t.percepcion > 0);
+    document.getElementById('cot-percep-lbl').textContent = `Percep. IIBB ${t.percepcionJurisdiccion} ${String(t.percepcionPct).replace('.', ',')}%`;
+    document.getElementById('cot-percep').textContent = money(t.percepcion);
+  }
   document.getElementById('cot-total').textContent = money(t.total);
 }
 
@@ -812,6 +918,7 @@ function cotRenderTotales(t) {
 function cotActualizar() {
   const p = cotPedidoAbierto;
   if (!p) return;
+  cotSucio = true;
   p.items.forEach((it, i) => {
     const celda = document.querySelector(`.cot-linea[data-line="${i}"]`);
     if (celda) celda.textContent = money(it.precio * it.qty);
@@ -819,25 +926,63 @@ function cotActualizar() {
   cotRenderTotales(cotTotales(p));
 }
 
-function cotSyncPedidoServidor(p) {
-  if (!p || !p.ref) return;
-  fetch('api.php?a=pedido_guardar', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(p)
-  }).catch(() => {});
+/* Manda un pedido al servidor. Van de a uno y con la versión que se estaba
+   mirando: si otra persona lo cambió, no se pisa y se trae lo suyo. */
+let cotCola = Promise.resolve();
+let cotHayServidor = false;
+
+function cotEnviar(ref) {
+  const envio = cotCola.then(async () => {
+    const p = cotLeerPedidos().find(x => x.ref === ref);
+    if (!p || !p.pendiente) return true;
+    const cuerpo = { ...p, base: p.actualizado || '' };
+    delete cuerpo.pendiente;
+    const enviado = JSON.stringify(cuerpo);
+    let res;
+    try {
+      res = await fetch('api.php?a=pedido_guardar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: enviado });
+    } catch (e) {
+      if (cotHayServidor) showToast('Sin conexión: el cambio quedó en esta computadora y se manda solo cuando vuelva.', 'error');
+      return false;
+    }
+    const r = await res.json().catch(() => ({}));
+    const lista = cotLeerPedidos();
+    const actual = lista.find(x => x.ref === ref);
+    if (!actual) return true;
+    if (res.status >= 500 || (!res.ok && !r.error)) {
+      showToast(escapeHtml(r.error || 'El servidor no respondió: el cambio queda en esta computadora y se reintenta.'), 'error');
+      return false;
+    }
+    if (r.pedido) {
+      // Si se siguió editando mientras viajaba, queda pendiente con la versión nueva
+      const igual = JSON.stringify({ ...actual, base: actual.actualizado || '', pendiente: undefined }) === JSON.stringify({ ...JSON.parse(enviado), pendiente: undefined });
+      if (igual || !res.ok) { cotAplicarEstado(actual, r.pedido); delete actual.pendiente; } else actual.actualizado = r.pedido.actualizado;
+    } else delete actual.pendiente;
+    cotGuardarPedidos(lista);
+    if (cotPedidoAbierto && cotPedidoAbierto.ref === ref) {
+      cotPedidoAbierto.actualizado = actual.actualizado;
+      if (!res.ok) { cotPedidoAbierto = JSON.parse(JSON.stringify(actual)); cotSucio = false; cotRenderDetalle(); }
+    }
+    cotRenderLista();
+    if (!res.ok) { showToast(escapeHtml(r.error), 'error'); return false; }
+    return true;
+  });
+  cotCola = envio.catch(() => false);
+  return envio;
 }
 
 function cotGuardarAbierto(estado) {
   const p = cotPedidoAbierto;
-  if (!p) return;
+  if (!p) return Promise.resolve(false);
   if (estado) cotRegistrarEstado(p, estado);
+  p.pendiente = true;
+  cotSucio = false;
   const lista = cotLeerPedidos();
   const idx = lista.findIndex(x => x.ref === p.ref);
   if (idx >= 0) lista[idx] = p; else lista.push(p);
   cotGuardarPedidos(lista);
-  cotSyncPedidoServidor(p);
   cotRenderLista();
+  return cotEnviar(p.ref);
 }
 
 /* ── Hoja de cotización para imprimir ─────────────── */
@@ -865,16 +1010,17 @@ async function cotImprimir() {
 
   const numero = (await cotNumeroPresupuesto(p.ref)) || p.ref;
   const emitida = new Date();
-  const vence = new Date(emitida.getTime() + DIAS_VALIDEZ * 24 * 60 * 60 * 1000);
+  const vence = new Date(emitida.getTime() + cotDiasValidez() * 24 * 60 * 60 * 1000);
 
+  const EMPRESA = cotEmpresa();
   const filas = p.items.map(it => `
     <tr>
       <td class="pq-cod">${escapeHtml(it.variantId)}</td>
       <td>${escapeHtml(descripcionDeLinea(it))}</td>
-      <td class="pq-num">${it.qty}</td>
+      <td class="pq-num">${cotFmtCant(it.qty)}</td>
       <td class="pq-uni">Unidad</td>
       <td class="pq-num">${money(it.precio)}</td>
-      <td class="pq-num pq-iva">${IVA_PCT.toLocaleString('es-AR', { minimumFractionDigits: 2 })}%</td>
+      <td class="pq-num pq-iva">${cotIvaPct().toLocaleString('es-AR', { minimumFractionDigits: 2 })}%</td>
       <td class="pq-num">0,00</td>
       <td class="pq-num">${money(it.precio * it.qty)}</td>
     </tr>`).join('');
@@ -952,7 +1098,7 @@ async function cotImprimir() {
       <div class="pq-pie">
         <div class="pq-pie-izq">
           ${p.cliente.nota ? '<div class="pq-nota"><strong>Nota del cliente:</strong> ' + escapeHtml(p.cliente.nota) + '</div>' : ''}
-          <div class="pq-validez">Presupuesto válido por ${DIAS_VALIDEZ} días — hasta el ${vence.toLocaleDateString('es-AR')}.</div>
+          <div class="pq-validez">Presupuesto válido por ${cotDiasValidez()} días, hasta el ${vence.toLocaleDateString('es-AR')}.</div>
         </div>
 
         <table class="pq-totales">
@@ -961,8 +1107,8 @@ async function cotImprimir() {
               <td class="pq-num">${money(t.descuento)}</td></tr>
           <tr><td>Recargo:</td><td class="pq-num">0,00</td></tr>
           <tr class="pq-sep"><td>Subtotal:</td><td class="pq-num">${money(t.neto)}</td></tr>
-          <tr><td>IVA ${IVA_PCT}%:</td><td class="pq-num">${money(t.iva)}</td></tr>
-          <tr><td>Percep.:</td><td class="pq-num">0,00</td></tr>
+          <tr><td>IVA ${String(cotIvaPct()).replace('.', ',')}%:</td><td class="pq-num">${money(t.iva)}</td></tr>
+          <tr><td>Percep.${t.percepcion > 0 ? ' ' + escapeHtml(t.percepcionJurisdiccion) + ' ' + String(t.percepcionPct).replace('.', ',') + '%' : ''}:</td><td class="pq-num">${money(t.percepcion)}</td></tr>
           <tr class="pq-total"><td>TOTAL:</td><td class="pq-num">${money(t.total)}</td></tr>
         </table>
       </div>
@@ -993,25 +1139,28 @@ function cotAgregarDesdeCodigo(codigo) {
   try {
     data = cotDecodificar(codigo);
   } catch (e) {
-    showToast(e.message, 'error', 5000);
+    showToast(escapeHtml(e.message), 'error', 5000);
     return false;
   }
 
+  if (!/^[A-Za-z0-9_-]{3,40}$/.test(String(data.r || ''))) data.r = '';
   const lista = cotLeerPedidos();
   if (lista.some(p => p.ref === data.r)) {
-    showToast(`El pedido ${data.r} ya estaba cargado`, 'info');
+    showToast(`El pedido ${escapeHtml(data.r)} ya estaba cargado`, 'info');
     cotAbrir(data.r);
     return true;
   }
 
   const pedido = cotDesdePayload(data);
+  pedido.pendiente = true;
   lista.push(pedido);
   cotGuardarPedidos(lista);
   cotRenderLista();
+  cotEnviar(pedido.ref);
 
   const faltantes = pedido.items.filter(i => i.sinPrecio).length;
   if (faltantes && Object.keys(cotPrecios).length) {
-    showToast(`Pedido ${pedido.ref} cargado. ${faltantes} ítem(s) sin precio en la lista.`, 'info', 5000);
+    showToast(`Pedido ${pedido.ref} cargado. ${cotCuantos(faltantes, 'artículo no tiene', 'artículos no tienen')} precio en la lista.`, 'info', 5000);
   } else {
     showToast(`Pedido ${pedido.ref} cargado`, 'success');
   }
@@ -1028,62 +1177,100 @@ function cotRenderEstadoServidor(texto, estado) {
   el.innerHTML = texto;
 }
 
-/* Trae del servidor los pedidos que todavía no están en este navegador.
-   No hace falta ninguna clave: alcanza con la sesión del panel. */
+function cotAplicarEstado(p, e) {
+  if (e.estado) p.estado = e.estado;
+  if (Array.isArray(e.historial)) p.historial = e.historial;
+  if (e.descuento !== undefined) p.descuento = Number(e.descuento) || 0;
+  p.descuentoManual = !!e.descuentoManual;
+  if (Array.isArray(e.items) && e.items.length) p.items = e.items;
+  if (e.cliente && Object.keys(e.cliente).length) p.cliente = { ...p.cliente, ...e.cliente };
+  p.ventaId = e.ventaId || '';
+  p.ventaNumero = e.ventaNumero || '';
+  p.actualizado = e.actualizado || '';
+  p.por = e.por || '';
+  return p;
+}
+
+/* Arma la lista con lo que dice el servidor. Lo de este navegador sólo manda
+   cuando todavía no se pudo enviar. */
+function cotMezclar(data) {
+  const locales = new Map(cotLeerPedidos().map(p => [p.ref, p]));
+  const estados = (data.estados && typeof data.estados === 'object') ? data.estados : {};
+  const borrados = new Set(data.borrados || []);
+  const web = new Map((data.pedidos || []).filter(x => x && Array.isArray(x.i)).map(x => [String(x.r), x]));
+  const lista = [];
+  let nuevos = 0;
+  new Set([...web.keys(), ...Object.keys(estados)]).forEach(ref => {
+    const local = locales.get(ref);
+    locales.delete(ref);
+    if (local && local.pendiente) { lista.push(local); return; }
+    const e = estados[ref];
+    let p;
+    if (web.has(ref)) p = cotDesdePayload(web.get(ref));
+    else if (e && Array.isArray(e.items) && e.items.length) p = { ref, fecha: e.fecha || Date.now(), cliente: { nombre: '', cuil: '', telefono: '', nota: '' }, estado: 'pendiente', descuento: 0, items: [] };
+    else if (local) p = local;
+    else return;
+    if (e) cotAplicarEstado(p, e);
+    lista.push(p);
+    if (!local) nuevos++;
+  });
+  // Lo que el servidor no conoce: o lo borraron en otra computadora, o nunca se llegó a mandar
+  locales.forEach((p, ref) => {
+    if (borrados.has(ref)) return;
+    p.pendiente = true;
+    lista.push(p);
+  });
+  cotGuardarPedidos(lista);
+  return nuevos;
+}
+
 async function cotTraerDelServidor(avisar) {
   try {
+    await cotCola; // que no traiga una versión anterior a lo que se está mandando
     const res = await fetch('api.php?a=pedidos', { cache: 'no-store' });
     const data = await res.json().catch(() => null);
 
     if (!res.ok || !data || !data.ok) {
-      const motivo = data && data.error ? data.error : 'No se pudo conectar.';
-      cotRenderEstadoServidor('<strong>Servidor:</strong> ' + escapeHtml(motivo), 'off');
-      if (avisar) showToast(motivo, 'error', 5000);
-      return 0;
+      const motivo = data && data.error ? data.error : 'No se pudieron leer los pedidos.';
+      cotRenderEstadoServidor(escapeHtml(motivo), 'off');
+      if (avisar) showToast(escapeHtml(motivo), 'error', 5000);
+      return -1;
     }
-
-    const pedidos = cotLeerPedidos();
-    const conocidos = new Set(pedidos.map(p => p.ref));
-    const estadosServ = (data.estados && typeof data.estados === 'object') ? data.estados : {};
-    let nuevos = 0;
-
-    (data.pedidos || []).forEach(payload => {
-      if (!payload || !Array.isArray(payload.i)) return;
-      const srvEst = estadosServ[payload.r];
-      if (conocidos.has(payload.r)) {
-        if (srvEst && srvEst.estado) {
-          const local = pedidos.find(x => x.ref === payload.r);
-          if (local && !local.ventaId && srvEst.ventaId) {
-            local.estado = srvEst.estado;
-            local.ventaId = srvEst.ventaId;
-            local.ventaNumero = srvEst.ventaNumero;
-            nuevos++;
-          }
-        }
-        return;
-      }
-      const p = cotDesdePayload(payload);
-      if (srvEst) {
-        if (srvEst.estado) p.estado = srvEst.estado;
-        if (Array.isArray(srvEst.historial)) p.historial = srvEst.historial;
-        if (typeof srvEst.descuento === 'number') p.descuento = srvEst.descuento;
-        if (srvEst.ventaId) p.ventaId = srvEst.ventaId;
-        if (srvEst.ventaNumero) p.ventaNumero = srvEst.ventaNumero;
-      }
-      pedidos.push(p);
-      conocidos.add(payload.r);
-      nuevos++;
-    });
-
-    if (nuevos) cotGuardarPedidos(pedidos);
-    cotRenderEstadoServidor(
-      `<strong>Conectado:</strong> ${data.total} pedido(s) en el servidor.`, 'on');
+    cotHayServidor = true;
+    const nuevos = cotMezclar(data);
+    cotLeerPedidos().filter(p => p.pendiente).forEach(p => cotEnviar(p.ref));
+    cotRenderEstadoServidor('Al día ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }), 'on');
     return nuevos;
   } catch (e) {
-    cotRenderEstadoServidor('<strong>Servidor:</strong> sin respuesta.', 'off');
+    cotRenderEstadoServidor('Sin conexión', 'off');
     if (avisar) showToast('No se pudo conectar con el servidor', 'error');
-    return 0;
+    return -1;
   }
+}
+
+/* El ERP avisa que cambiaron los pedidos en el servidor */
+async function cotRefrescar() {
+  if (!cotIniciado) return;
+  const n = await cotTraerDelServidor(false);
+  cotRenderLista();
+  cotRenderClientes();
+  if (n > 0) showToast(`${cotCuantos(n, 'pedido nuevo', 'pedidos nuevos')} del catálogo`, 'success', 6000);
+}
+
+/* El ERP ya tiene los clientes y los precios: no se piden dos veces */
+function cotRecibir({ clientes, precios }) {
+  if (clientes) cotClientes = clientes;
+  if (precios) { cotPrecios = cotSoloConPrecio(precios); cotGuardarPrecios(cotPrecios); cotRenderEstadoPrecios(); }
+  if (cotIniciado) { cotRenderLista(); cotRenderClientes(); }
+}
+
+function cotSoloConPrecio(precios) {
+  const limpio = {};
+  Object.entries(precios || {}).forEach(([k, v]) => {
+    const n = Number(v);
+    if (n > 0) limpio[k] = n;
+  });
+  return limpio;
 }
 
 /* Los precios viven en el servidor, fuera de public_html, y sólo se
@@ -1095,14 +1282,7 @@ async function cotCargarPreciosDelServidor() {
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || !data.ok) return false;
 
-    const precios = data.precios || {};
-    const limpio = {};
-    Object.entries(precios).forEach(([k, v]) => {
-      const n = Number(v);
-      if (n > 0) limpio[k] = n;
-    });
-
-    cotPrecios = limpio;
+    cotPrecios = cotSoloConPrecio(data.precios);
     cotGuardarPrecios(cotPrecios);
     return true;
   } catch (e) {
@@ -1133,6 +1313,7 @@ function cotRecogerBandeja() {
   });
 
   if (nuevos) cotGuardarPedidos(pedidos);
+  localStorage.removeItem('distrijam_pedidos_inbox' + COT_SCOPE);
   return nuevos;
 }
 
@@ -1141,6 +1322,7 @@ let cotIniciado = false;
 async function initCotizador() {
   if (cotIniciado) return;
   if (!document.getElementById('cot-section')) return;
+  if ((DJ.usuario() || {}).rol === 'deposito') return; // no ve precios ni pedidos a cotizar
   cotIniciado = true;
 
   try {
@@ -1153,20 +1335,21 @@ async function initCotizador() {
   }
 
   let nuevos = 0;
+  const yaHabia = cotLeerPedidos().length > 0; // en una computadora nueva no son «nuevos», son todos
   try {
     nuevos = cotRecogerBandeja();
-    nuevos += await cotTraerDelServidor(false);
+    nuevos += Math.max(0, await cotTraerDelServidor(false));
   } catch (e) {
     console.error('Cotizador: fallo al traer pedidos', e);
-    cotRenderEstadoServidor('<strong>Error al traer pedidos.</strong> ' + escapeHtml(e.message), 'off');
+    cotRenderEstadoServidor('No se pudieron leer los pedidos', 'off');
   }
 
   cotRenderEstadoPrecios();
   cotRenderLista();
   cotRenderClientes();
 
-  if (nuevos > 0) {
-    showToast(`${nuevos} pedido(s) nuevo(s) recibido(s)`, 'success', 5000);
+  if (nuevos > 0 && yaHabia) {
+    showToast(cotCuantos(nuevos, 'pedido nuevo', 'pedidos nuevos'), 'success', 5000);
   }
 
   const buscador = document.getElementById('cot-buscar-cliente');
@@ -1183,7 +1366,7 @@ async function initCotizador() {
       const n = await cotTraerDelServidor(true);
       cotRenderLista();
       cotRenderClientes();
-      showToast(n > 0 ? `${n} pedido(s) nuevo(s)` : 'No hay pedidos nuevos', n > 0 ? 'success' : 'info');
+      if (n >= 0) showToast(n > 0 ? cotCuantos(n, 'pedido nuevo', 'pedidos nuevos') : 'No hay pedidos nuevos', n > 0 ? 'success' : 'info');
     });
   }
 
@@ -1208,13 +1391,15 @@ async function initCotizador() {
   if (desc) {
     desc.addEventListener('input', () => {
       if (!cotPedidoAbierto) return;
-      cotPedidoAbierto.descuento = Math.min(Math.max(Number(desc.value) || 0, 0), 100);
+      cotPedidoAbierto.descuento = Math.min(Math.max(Number(String(desc.value).replace(',', '.')) || 0, 0), 100);
+      cotPedidoAbierto.descuentoManual = true;
+      cotSucio = true;
       cotRenderTotales(cotTotales(cotPedidoAbierto));
     });
   }
 
   document.querySelectorAll('[data-cot-close]').forEach(b => {
-    b.addEventListener('click', cotCerrar);
+    b.addEventListener('click', () => cotCerrar());
   });
   document.getElementById('cot-modal').addEventListener('click', (e) => {
     if (e.target.id === 'cot-modal') cotCerrar();
@@ -1225,9 +1410,11 @@ async function initCotizador() {
 
   const guardar = document.getElementById('cot-save');
   if (guardar) {
-    guardar.addEventListener('click', () => {
-      cotGuardarAbierto();
-      showToast('Cambios guardados', 'success');
+    guardar.addEventListener('click', async () => {
+      guardar.disabled = true;
+      const ok = await cotGuardarAbierto();
+      guardar.disabled = false;
+      if (ok) showToast('Cambios guardados', 'success');
     });
   }
 
@@ -1235,9 +1422,8 @@ async function initCotizador() {
   if (enviado) {
     enviado.addEventListener('click', () => {
       if (!cotPedidoAbierto) return;
-      cotGuardarAbierto();
-      cotCambiarEstado(cotPedidoAbierto.ref, 'enviado');
-      cotCerrar();
+      cotGuardarAbierto('enviado').then(ok => { if (ok) showToast('Marcado como enviado', 'success'); });
+      cotCerrar(true);
     });
   }
 
@@ -1249,9 +1435,11 @@ async function initCotizador() {
     btnVenta.addEventListener('click', () => {
       if (!cotPedidoAbierto) return;
       const pedidoSnapshot = JSON.parse(JSON.stringify(cotPedidoAbierto));
+      // Lo escrito en la ficha vale aunque no se haya tocado «Guardar cliente»
       const cliDatos = cotDatosCliente(cotPedidoAbierto);
-      cotGuardarAbierto();
-      cotCerrar();
+      Object.entries(cotLeerFormCliente()).forEach(([k, v]) => { if (v) cliDatos[k] = v; });
+      if (cotSucio) cotGuardarAbierto();
+      cotCerrar(true);
       if (window.Erp && typeof window.Erp.confirmarPedidoComoVenta === 'function') {
         window.Erp.confirmarPedidoComoVenta(pedidoSnapshot, cliDatos);
       }

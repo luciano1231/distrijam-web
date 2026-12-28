@@ -155,7 +155,7 @@
           const orig = b.textContent;
           b.textContent = '¡Copiado!';
           setTimeout(() => { b.textContent = orig; }, 1600);
-        } catch (e) {}
+        } catch (e) { b.textContent = b.dataset.copy; }
       });
     });
     root.querySelectorAll('.ec-comp-print').forEach((b) => {
@@ -166,8 +166,11 @@
             ...comp,
             clienteNombre: cli.nombre,
             clienteCuit: cli.cuit,
-            clienteCondicion: cli.condicion,
-            clienteDireccion: [cli.direccion, cli.localidad, cli.provincia].filter(Boolean).join(', '),
+            clienteCondicion: comp.clienteCondicion || cli.condicion,
+            clienteDireccion: comp.clienteDireccion || cli.direccion,
+            clienteLocalidad: comp.clienteLocalidad || cli.localidad,
+            clienteProvincia: comp.clienteProvincia || cli.provincia,
+            clienteCodigo: comp.clienteCodigo || cli.codigo,
           }, emp);
         }
       });

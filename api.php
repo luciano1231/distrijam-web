@@ -16,6 +16,9 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 require __DIR__ . '/limite.php';
+require __DIR__ . '/datos.php';
+
+date_default_timezone_set('America/Argentina/Buenos_Aires');
 
 const CARPETA_DATOS = '/datos_distrijam';
 const MAX_CLAVES_MAL = 10;      // contraseñas equivocadas por visitante...
@@ -83,6 +86,10 @@ function carpeta() {
 }
 
 function salir($codigo, $datos) {
+    if (!txCerrar($codigo, $datos)) {
+        $codigo = 500;
+        $datos = ['error' => 'No se pudo guardar. No se hizo ningún cambio: probá de nuevo.'];
+    }
     http_response_code($codigo);
     echo json_encode($datos, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -99,26 +106,15 @@ require_once __DIR__ . '/api_erp.php';
    precios, pero es público: lo pide cada página del catálogo. No hace falta
    sesión para leerlo, sí para escribirlo (más abajo). */
 
-function archivoCatalogo() {
-    return carpeta() . '/catalogo.json';
-}
-
 function carpetaImagenes() {
     return carpeta() . '/imagenes_catalogo';
 }
 
-function leerCatalogo() {
-    $vacio = ['productos' => [], 'cambios' => [], 'categorias' => []];
-    if (!is_file(archivoCatalogo())) {
-        return $vacio;
-    }
-    $datos = json_decode((string) file_get_contents(archivoCatalogo()), true);
-    if (!is_array($datos)) {
-        return $vacio;
-    }
-    foreach ($vacio as $clave => $valor) {
+function leerCatalogo($tolerante = false) {
+    $datos = datosLeer('catalogo.json', [], $tolerante);
+    foreach (['productos', 'cambios', 'categorias'] as $clave) {
         if (!isset($datos[$clave]) || !is_array($datos[$clave])) {
-            $datos[$clave] = $valor;
+            $datos[$clave] = [];
         }
     }
     return $datos;
@@ -133,7 +129,7 @@ function catalogoParaEnviar($cat) {
 }
 
 if ($accion === 'catalogo' && $metodo === 'GET') {
-    $resp = ['ok' => true] + catalogoParaEnviar(leerCatalogo());
+    $resp = ['ok' => true] + catalogoParaEnviar(leerCatalogo(true));
     $disp = erpDisponibilidadPublica();
     if (!empty($disp['mostrarDisponibilidad'])) {
         $resp['mostrarDisponibilidad'] = true;
@@ -221,14 +217,10 @@ if ($accion === 'img' && $metodo === 'GET') {
 }
 
 $subSesion = subcarpetaPublicHtml();
-if ($subSesion !== '') {
-    session_name('DJSESS_' . strtoupper($subSesion));
+sesionAbrir($subSesion !== '' ? 'DJSESS_' . strtoupper($subSesion) : 'DJSESS');
+if ($metodo === 'POST') {
+    exigirMismoSitio();
 }
-// La cookie de sesión no se puede leer desde JavaScript ni sale hacia otros sitios
-$porHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
-session_set_cookie_params(['path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => $porHttps]);
-session_start();
 
 function hashGuardado() {
     $archivo = carpeta() . '/clave_admin.txt';
@@ -245,9 +237,11 @@ function estaLogueado() {
 
 function exigirSesion() {
     if (!estaLogueado()) {
-        salir(401, ['error' => 'Sesión no iniciada.']);
+        salir(401, ['error' => 'Tu sesión terminó: volvé a ingresar.']);
     }
 }
+
+sesionRevisar();
 
 /* ─────────────── Estado de la sesión ─────────────── */
 if ($accion === 'estado') {
@@ -281,6 +275,7 @@ if ($accion === 'entrar' && $metodo === 'POST') {
     if ($usuarioIn === '' || $usuarioIn === 'admin') {
         if (password_verify($clave, $hash)) {
             $autenticado = ['usuario' => 'admin', 'nombre' => 'Administrador', 'rol' => 'admin'];
+            $huella = huellaClave($hash);
         }
     } else {
         $usuarios = erpLeerJson('usuarios.json', []);
@@ -293,6 +288,7 @@ if ($accion === 'entrar' && $metodo === 'POST') {
                     'nombre' => (string) ($u['nombre'] ?? $u['usuario']),
                     'rol' => (string) ($u['rol'] ?? 'ventas'),
                 ];
+                $huella = huellaClave($u['hash']);
                 break;
             }
         }
@@ -305,20 +301,67 @@ if ($accion === 'entrar' && $metodo === 'POST') {
     }
 
     borrarIntentos(carpeta(), 'clave');
-    session_regenerate_id(true);
-    $_SESSION['distrijam_admin'] = true;
-    $_SESSION['distrijam_usuario'] = $autenticado['usuario'];
-    $_SESSION['distrijam_nombre'] = $autenticado['nombre'];
-    $_SESSION['distrijam_rol'] = $autenticado['rol'];
+    sesionIniciar($autenticado, $huella, !empty($cuerpo['recordar']));
     salir(200, ['ok' => true] + $autenticado);
 }
 
 /* ─────────────── Salir ─────────────── */
-if ($accion === 'salir') {
-    $_SESSION = [];
-    session_destroy();
+if ($accion === 'salir' && $metodo === 'POST') {
+    sesionCerrar();
     salir(200, ['ok' => true]);
 }
+
+/* ─────────────── Cambiar la propia contraseña ─────────────── */
+if ($accion === 'mi_clave' && $metodo === 'POST') {
+    exigirSesion();
+    $yo = erpUsuarioActual();
+    $cuerpo = json_decode((string) file_get_contents('php://input'), true);
+    $actual = (string) ($cuerpo['actual'] ?? '');
+    $nueva = (string) ($cuerpo['nueva'] ?? '');
+    if (mb_strlen($nueva) < 8) {
+        salir(400, ['error' => 'La contraseña nueva tiene que tener al menos 8 caracteres.']);
+    }
+    if (intentosRecientes(carpeta(), 'clave', VENTANA_CLAVES) >= MAX_CLAVES_MAL) {
+        salir(429, ['error' => 'Demasiados intentos. Probá de nuevo en 15 minutos.']);
+    }
+    txIniciar(true, $accion, $yo);
+    $usuarios = datosLeer('usuarios.json', []);
+    $hash = $yo['usuario'] === 'admin' ? (string) hashGuardado() : '';
+    $iYo = -1;
+    foreach ($usuarios as $i => $u) {
+        if ($yo['usuario'] !== 'admin' && ($u['usuario'] ?? '') === $yo['usuario']) {
+            $iYo = $i;
+            $hash = (string) ($u['hash'] ?? '');
+        }
+    }
+    if ($hash === '' || !password_verify($actual, $hash)) {
+        anotarIntento(carpeta(), 'clave', VENTANA_CLAVES);
+        salir(403, ['error' => 'La contraseña actual no es correcta.']);
+    }
+    $nuevoHash = password_hash($nueva, PASSWORD_DEFAULT);
+    if ($iYo >= 0) {
+        $usuarios[$iYo]['hash'] = $nuevoHash;
+        datosGuardar('usuarios.json', $usuarios);
+    } else {
+        $tmp = carpeta() . '/clave_admin.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmp, $nuevoHash) !== strlen($nuevoHash) || !datosMover($tmp, carpeta() . '/clave_admin.txt')) {
+            salir(500, ['error' => 'No se pudo guardar la contraseña nueva.']);
+        }
+        @chmod(carpeta() . '/clave_admin.txt', 0600);
+    }
+    registrar('Cambió su contraseña');
+    if ($iYo < 0) txAnotar();
+    $_SESSION['huella'] = huellaClave($nuevoHash); // las demás sesiones de este usuario se cierran
+    salir(200, ['ok' => true]);
+}
+
+/* ─────────────── De acá en más: un pedido que escribe a la vez, y todo o nada ─────────────── */
+$quien = estaLogueado() ? erpUsuarioActual() : null;
+session_write_close(); // las lecturas en paralelo del panel no esperan una a la otra
+if ($quien === null) {
+    exigirSesion();
+}
+txIniciar($metodo === 'POST', $accion, $quien);
 
 /* ─────────────── Pedidos ─────────────── */
 if ($accion === 'pedidos' && $metodo === 'GET') {
@@ -346,7 +389,8 @@ if ($accion === 'pedidos' && $metodo === 'GET') {
     });
 
     $estados = erpLeerJson('pedidos_estado.json', []);
-    salir(200, ['ok' => true, 'total' => count($pedidos), 'pedidos' => $pedidos, 'estados' => (object) $estados]);
+    $borrados = array_values(array_unique(array_map(fn($b) => (string) ($b['ref'] ?? ''), erpLeerJson('pedidos_borrados.json', []))));
+    salir(200, ['ok' => true, 'total' => count($pedidos), 'pedidos' => $pedidos, 'estados' => (object) $estados, 'borrados' => $borrados]);
 }
 
 /* ─────────────── Lista de precios ─────────────── */
@@ -356,27 +400,22 @@ if ($accion === 'precios') {
     } else {
         erpExigirRol(['admin']);
     }
-    $archivo = carpeta() . '/precios.json';
-
     if ($metodo === 'GET') {
-        if (!is_file($archivo)) {
+        $datos = datosLeer('precios.json', []);
+        if (!$datos) {
             salir(200, ['ok' => true, 'precios' => [], 'vacia' => true]);
         }
-        $datos = json_decode((string) file_get_contents($archivo), true);
-        $precios = is_array($datos) && isset($datos['precios']) ? $datos['precios'] : [];
+        $precios = isset($datos['precios']) ? $datos['precios'] : [];
 
         // Datos de la lista anterior, por si hay que deshacer la última actualización
         $anterior = null;
-        $archivoAnt = carpeta() . '/precios.anterior.json';
-        if (is_file($archivoAnt)) {
-            $ant = json_decode((string) file_get_contents($archivoAnt), true);
-            if (is_array($ant) && isset($ant['precios']) && is_array($ant['precios'])) {
-                $anterior = [
-                    'actualizada' => isset($ant['actualizada']) ? $ant['actualizada'] : null,
-                    'archivo' => isset($ant['archivo']) ? $ant['archivo'] : null,
-                    'total' => count($ant['precios']),
-                ];
-            }
+        $ant = datosLeer('precios.anterior.json', []);
+        if (isset($ant['precios']) && is_array($ant['precios'])) {
+            $anterior = [
+                'actualizada' => isset($ant['actualizada']) ? $ant['actualizada'] : null,
+                'archivo' => isset($ant['archivo']) ? $ant['archivo'] : null,
+                'total' => count($ant['precios']),
+            ];
         }
 
         salir(200, [
@@ -400,20 +439,22 @@ if ($accion === 'precios') {
             salir(400, ['error' => 'La lista no tiene el formato esperado.']);
         }
 
+        // Se preparó mirando otra lista: alguien la cambió mientras tanto y se perderían esos precios
+        $vigente = datosLeer('precios.json', []);
+        if (is_array($datos) && !empty($datos['base']) && !empty($vigente['actualizada']) && $datos['base'] !== $vigente['actualizada']) {
+            salir(409, ['error' => 'La lista cambió mientras la revisabas: otra persona actualizó precios.', 'actualizada' => $vigente['actualizada']]);
+        }
+
         $limpios = [];
         foreach ($precios as $codigo => $valor) {
+            $codigo = (string) $codigo; // un código de sólo números PHP lo lee como número
             $numero = is_numeric($valor) ? (float) $valor : 0;
-            if ($numero > 0 && is_string($codigo) && $codigo !== '') {
+            if ($numero > 0 && $codigo !== '' && mb_strlen($codigo) <= 60) {
                 $limpios[$codigo] = round($numero, 2);
             }
         }
         if (count($limpios) === 0) {
             salir(400, ['error' => 'La lista no tiene precios válidos.']);
-        }
-
-        $dir = carpeta();
-        if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
-            salir(500, ['error' => 'No se pudo preparar el almacenamiento.']);
         }
 
         // Nombre de la planilla de la que salió la lista, para mostrarlo junto a la fecha
@@ -422,23 +463,13 @@ if ($accion === 'precios') {
             : null;
 
         // Antes de pisar la lista vigente se guarda una copia: permite deshacer la actualización
-        if (is_file($archivo)) {
-            @copy($archivo, $dir . '/precios.anterior.json');
-            @chmod($dir . '/precios.anterior.json', 0640);
+        if ($vigente) {
+            datosGuardar('precios.anterior.json', $vigente);
         }
-
-        $guardado = @file_put_contents($archivo, json_encode([
-            'actualizada' => date('c'),
-            'archivo' => $origen,
-            'precios' => $limpios,
-        ], JSON_UNESCAPED_UNICODE), LOCK_EX);
-
-        if ($guardado === false) {
-            salir(500, ['error' => 'No se pudo guardar la lista.']);
-        }
-        @chmod($archivo, 0640);
-
-        salir(200, ['ok' => true, 'total' => count($limpios)]);
+        $ahora = (new DateTime())->format('Y-m-d\TH:i:s.uP'); // con fracción: dos guardados seguidos no se confunden
+        datosGuardar('precios.json', ['actualizada' => $ahora, 'archivo' => $origen, 'precios' => $limpios]);
+        registrar('Actualizó la lista de precios: ' . count($limpios) . ' artículos' . ($origen ? ' (' . $origen . ')' : ''));
+        salir(200, ['ok' => true, 'total' => count($limpios), 'actualizada' => $ahora]);
     }
 }
 
@@ -447,25 +478,14 @@ if ($accion === 'precios') {
    vuelve a la de antes (sirve como "rehacer"). */
 if ($accion === 'precios_restaurar' && $metodo === 'POST') {
     erpExigirRol(['admin']);
-    $vigente = carpeta() . '/precios.json';
-    $anteriorArch = carpeta() . '/precios.anterior.json';
-    $temporal = carpeta() . '/precios.tmp.json';
-
-    if (!is_file($anteriorArch)) {
+    $vigente = datosLeer('precios.json', []);
+    $anterior = datosLeer('precios.anterior.json', []);
+    if (!$anterior) {
         salir(404, ['error' => 'No hay una lista anterior para volver.']);
     }
-    if (is_file($vigente) && !@rename($vigente, $temporal)) {
-        salir(500, ['error' => 'No se pudo volver a la lista anterior.']);
-    }
-    if (!@rename($anteriorArch, $vigente)) {
-        if (is_file($temporal)) {
-            @rename($temporal, $vigente);
-        }
-        salir(500, ['error' => 'No se pudo volver a la lista anterior.']);
-    }
-    if (is_file($temporal)) {
-        @rename($temporal, $anteriorArch);
-    }
+    datosGuardar('precios.json', $anterior);
+    datosGuardar('precios.anterior.json', $vigente);
+    registrar('Volvió a la lista de precios anterior');
     salir(200, ['ok' => true]);
 }
 
@@ -475,16 +495,10 @@ if ($accion === 'precios_restaurar' && $metodo === 'POST') {
    public_html, igual que los precios. */
 if ($accion === 'descartados') {
     erpExigirRol(['admin']);
-    $archivoDesc = carpeta() . '/descartados.json';
 
     if ($metodo === 'GET') {
-        $lista = [];
-        if (is_file($archivoDesc)) {
-            $datos = json_decode((string) file_get_contents($archivoDesc), true);
-            if (is_array($datos) && isset($datos['descartados']) && is_array($datos['descartados'])) {
-                $lista = $datos['descartados'];
-            }
-        }
+        $datos = datosLeer('descartados.json', []);
+        $lista = isset($datos['descartados']) && is_array($datos['descartados']) ? $datos['descartados'] : [];
         salir(200, ['ok' => true, 'descartados' => count($lista) ? $lista : new stdClass()]);
     }
 
@@ -514,19 +528,7 @@ if ($accion === 'descartados') {
             ];
         }
 
-        $dir = carpeta();
-        if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
-            salir(500, ['error' => 'No se pudo preparar el almacenamiento.']);
-        }
-        $guardado = @file_put_contents($archivoDesc, json_encode([
-            'actualizada' => date('c'),
-            'descartados' => $limpios,
-        ], JSON_UNESCAPED_UNICODE), LOCK_EX);
-        if ($guardado === false) {
-            salir(500, ['error' => 'No se pudo guardar la lista de descartados.']);
-        }
-        @chmod($archivoDesc, 0640);
-
+        datosGuardar('descartados.json', ['actualizada' => date('c'), 'descartados' => $limpios]);
         salir(200, ['ok' => true, 'total' => count($limpios)]);
     }
 }
@@ -541,28 +543,19 @@ function claveCuit($cuit) {
 }
 
 function leerClientes() {
-    $archivo = carpeta() . '/clientes.json';
-    if (!is_file($archivo)) {
-        return [];
-    }
-    $datos = json_decode((string) file_get_contents($archivo), true);
-    return is_array($datos) ? $datos : [];
+    return datosLeer('clientes.json', []);
 }
 
 function guardarClientes($clientes) {
-    $dir = carpeta();
-    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
-        return false;
-    }
-    $ok = @file_put_contents(
-        $dir . '/clientes.json',
-        json_encode($clientes, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
-        LOCK_EX
-    );
-    if ($ok !== false) {
-        @chmod($dir . '/clientes.json', 0640);
-    }
-    return $ok !== false;
+    datosGuardar('clientes.json', $clientes);
+}
+
+// Depósito sólo necesita a quién y adónde se envía: nada de límites, descuentos ni enlaces de cuenta
+function clientesParaRol($clientes, $rol) {
+    if ($rol !== 'deposito') return $clientes;
+    $visibles = array_flip(['nombre', 'codigo', 'cuit', 'condicion', 'direccion', 'localidad', 'provincia',
+                            'telefono', 'cp', 'direccionEntrega', 'transporte']);
+    return array_map(function ($c) use ($visibles) { return array_intersect_key((array) $c, $visibles); }, $clientes);
 }
 
 if ($accion === 'clientes') {
@@ -573,7 +566,7 @@ if ($accion === 'clientes') {
     }
 
     if ($metodo === 'GET') {
-        salir(200, ['ok' => true, 'clientes' => leerClientes()]);
+        salir(200, ['ok' => true, 'clientes' => clientesParaRol(leerClientes(), erpRolActual())]);
     }
 
     if ($metodo === 'POST') {
@@ -621,6 +614,28 @@ if ($accion === 'clientes') {
             } elseif (!isset($limpio['descuentoHabitual'])) {
                 $limpio['descuentoHabitual'] = 0;
             }
+            // Política comercial: "paga a 30 días seguro" (bonificación 27,75% en factura)
+            // y exclusión de percepción de IIBB (con certificado de exclusión)
+            foreach (['bonifPago30', 'exentoPercepcion'] as $flag) {
+                if (array_key_exists($flag, $entrante)) {
+                    $limpio[$flag] = !empty($entrante[$flag]);
+                } elseif (!isset($limpio[$flag])) {
+                    $limpio[$flag] = false;
+                }
+            }
+            // Percepción IIBB: '' = automática según provincia, 'no' = no aplicar, o la jurisdicción forzada
+            if (array_key_exists('percepcion', $entrante)) {
+                $limpio['percepcion'] = mb_substr(trim((string) $entrante['percepcion']), 0, 60);
+                if ($limpio['percepcion'] === 'no') $limpio['exentoPercepcion'] = true;
+                elseif (!array_key_exists('exentoPercepcion', $entrante)) $limpio['exentoPercepcion'] = false;
+            } elseif (!isset($limpio['percepcion'])) {
+                $limpio['percepcion'] = '';
+            }
+            if (array_key_exists('vendedorId', $entrante)) {
+                $limpio['vendedorId'] = max(0, (int) $entrante['vendedorId']);
+            } elseif (!isset($limpio['vendedorId'])) {
+                $limpio['vendedorId'] = 0;
+            }
             if (array_key_exists('limiteCredito', $entrante)) {
                 $limpio['limiteCredito'] = erpNum($entrante['limiteCredito'], 0);
             } elseif (!isset($limpio['limiteCredito'])) {
@@ -645,9 +660,8 @@ if ($accion === 'clientes') {
         if ($guardados === 0) {
             salir(400, ['error' => 'Hace falta al menos un CUIT válido.']);
         }
-        if (!guardarClientes($clientes)) {
-            salir(500, ['error' => 'No se pudo guardar.']);
-        }
+        guardarClientes($clientes);
+        registrar($guardados === 1 ? 'Guardó el cliente ' . ($limpio['nombre'] ?: $clave) : 'Importó ' . $guardados . ' clientes');
         salir(200, ['ok' => true, 'guardados' => $guardados, 'total' => count($clientes), 'clientes' => $clientes]);
     }
 }
@@ -664,16 +678,7 @@ if ($accion === 'numero' && $metodo === 'POST') {
         salir(400, ['error' => 'Referencia inválida.']);
     }
 
-    $dir = carpeta();
-    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
-        salir(500, ['error' => 'No se pudo preparar el almacenamiento.']);
-    }
-
-    $archivo = $dir . '/numeros.json';
-    $datos = is_file($archivo) ? json_decode((string) file_get_contents($archivo), true) : null;
-    if (!is_array($datos)) {
-        $datos = ['ultimo' => 0, 'asignados' => []];
-    }
+    $datos = datosLeer('numeros.json', []) + ['ultimo' => 0, 'asignados' => []];
 
     if (isset($datos['asignados'][$ref])) {
         salir(200, ['ok' => true, 'numero' => $datos['asignados'][$ref], 'nuevo' => false]);
@@ -683,10 +688,7 @@ if ($accion === 'numero' && $metodo === 'POST') {
     $numero = str_pad((string) $datos['ultimo'], 8, '0', STR_PAD_LEFT);
     $datos['asignados'][$ref] = $numero;
 
-    if (@file_put_contents($archivo, json_encode($datos), LOCK_EX) === false) {
-        salir(500, ['error' => 'No se pudo guardar el número.']);
-    }
-
+    datosGuardar('numeros.json', $datos);
     salir(200, ['ok' => true, 'numero' => $numero, 'nuevo' => true]);
 }
 
@@ -726,7 +728,7 @@ function campo($datos, $clave, $max) {
 // Las escrituras del catálogo sólo aceptan JSON: un formulario de otro sitio
 // no puede mandar ese tipo de contenido sin permiso del navegador.
 function cuerpoCatalogo() {
-    exigirSesion();
+    erpExigirRol(['admin', 'ventas']);
     $tipo = isset($_SERVER['CONTENT_TYPE']) ? $_SERVER['CONTENT_TYPE'] : '';
     if (stripos($tipo, 'application/json') === false) {
         salir(415, ['error' => 'Formato inválido.']);
@@ -738,26 +740,9 @@ function cuerpoCatalogo() {
     return $cuerpo;
 }
 
-// Un solo cambio a la vez: el bloqueo se libera solo al terminar el pedido
-function bloquearCatalogo() {
-    $dir = carpeta();
-    if (!is_dir($dir) && !@mkdir($dir, 0750, true)) {
-        salir(500, ['error' => 'No se pudo preparar el almacenamiento.']);
-    }
-    $candado = fopen($dir . '/catalogo.lock', 'c');
-    if ($candado === false || !flock($candado, LOCK_EX)) {
-        salir(500, ['error' => 'No se pudo bloquear el catálogo.']);
-    }
-    return $candado;
-}
-
-function guardarCatalogo($cat) {
-    $temporal = archivoCatalogo() . '.tmp';
-    $json = json_encode(catalogoParaEnviar($cat), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-    if (@file_put_contents($temporal, $json) === false || !@rename($temporal, archivoCatalogo())) {
-        salir(500, ['error' => 'No se pudo guardar el catálogo.']);
-    }
-    @chmod(archivoCatalogo(), 0640);
+function guardarCatalogo($cat, $detalle) {
+    registrar('Catálogo: ' . $detalle);
+    datosGuardar('catalogo.json', catalogoParaEnviar($cat));
     limpiarImagenes($cat);
 }
 
@@ -849,7 +834,7 @@ function limpiarImagenes($cat) {
 if ($accion === 'catalogo_imagen' && $metodo === 'POST') {
     // Subida normal de archivo (multipart): es la que dejan pasar los filtros del hosting
     if (isset($_FILES['imagen'])) {
-        exigirSesion();
+        erpExigirRol(['admin', 'ventas']);
         $f = $_FILES['imagen'];
         if (!is_array($f) || !isset($f['error']) || is_array($f['error'])) {
             salir(400, ['error' => 'La imagen no tiene un formato válido.']);
@@ -894,7 +879,6 @@ if ($accion === 'catalogo_imagen' && $metodo === 'POST') {
 /* Alta o modificación de un producto propio */
 if ($accion === 'catalogo_producto' && $metodo === 'POST') {
     $cuerpo = cuerpoCatalogo();
-    bloquearCatalogo();
     $cat = leerCatalogo();
     $base = productosBase();
 
@@ -1001,21 +985,21 @@ if ($accion === 'catalogo_producto' && $metodo === 'POST') {
     } else {
         $cat['productos'][] = $producto;
     }
-    guardarCatalogo($cat);
+    guardarCatalogo($cat, ($indice >= 0 ? 'editó' : 'agregó') . ' «' . $nombre . '»');
     salir(200, ['ok' => true, 'producto' => $producto, 'nuevo' => $indice < 0]);
 }
 
 /* Baja de un producto propio */
 if ($accion === 'catalogo_producto_borrar' && $metodo === 'POST') {
     $cuerpo = cuerpoCatalogo();
-    bloquearCatalogo();
     $cat = leerCatalogo();
     $indice = indiceProducto($cat, campo($cuerpo, 'id', 140));
     if ($indice < 0) {
         salir(404, ['error' => 'El producto ya no existe.']);
     }
+    $nombre = $cat['productos'][$indice]['name'] ?? '';
     array_splice($cat['productos'], $indice, 1);
-    guardarCatalogo($cat);
+    guardarCatalogo($cat, 'borró «' . $nombre . '»');
     salir(200, ['ok' => true]);
 }
 
@@ -1024,7 +1008,6 @@ if ($accion === 'catalogo_producto_borrar' && $metodo === 'POST') {
    Sólo se guarda lo que difiere del original. */
 if ($accion === 'catalogo_base' && $metodo === 'POST') {
     $cuerpo = cuerpoCatalogo();
-    bloquearCatalogo();
     $cat = leerCatalogo();
     $id = campo($cuerpo, 'id', 140);
     $original = buscarBase($id);
@@ -1076,14 +1059,13 @@ if ($accion === 'catalogo_base' && $metodo === 'POST') {
     } else {
         $cat['cambios'][$id] = $cambio;
     }
-    guardarCatalogo($cat);
+    guardarCatalogo($cat, (array_key_exists('oculto', $cuerpo) ? (!empty($cambio['oculto']) ? 'ocultó' : 'mostró') : 'editó') . ' «' . ($cambio['name'] ?? ($original['name'] ?? $id)) . '»');
     salir(200, ['ok' => true, 'cambio' => (object) $cambio]);
 }
 
 /* Alta de categoría */
 if ($accion === 'catalogo_categoria' && $metodo === 'POST') {
     $cuerpo = cuerpoCatalogo();
-    bloquearCatalogo();
     $cat = leerCatalogo();
     $nombre = campo($cuerpo, 'label', 40);
     $id = slug($nombre);
@@ -1106,14 +1088,13 @@ if ($accion === 'catalogo_categoria' && $metodo === 'POST') {
     }
     $categoria = ['id' => $id, 'label' => $nombre, 'image' => $imagenes[0]];
     $cat['categorias'][] = $categoria;
-    guardarCatalogo($cat);
+    guardarCatalogo($cat, 'creó la categoría «' . $nombre . '»');
     salir(200, ['ok' => true, 'categoria' => $categoria]);
 }
 
 /* Baja de categoría: no se permite si algún producto la usa */
 if ($accion === 'catalogo_categoria_borrar' && $metodo === 'POST') {
     $cuerpo = cuerpoCatalogo();
-    bloquearCatalogo();
     $cat = leerCatalogo();
     $id = campo($cuerpo, 'id', 60);
     $indice = -1;
@@ -1139,8 +1120,9 @@ if ($accion === 'catalogo_categoria_borrar' && $metodo === 'POST') {
                 . (count($enUso) > 3 ? '…' : '') . '. Cambiales la categoría antes de borrarla.',
         ]);
     }
+    $nombre = $cat['categorias'][$indice]['label'] ?? $id;
     array_splice($cat['categorias'], $indice, 1);
-    guardarCatalogo($cat);
+    guardarCatalogo($cat, 'borró la categoría «' . $nombre . '»');
     salir(200, ['ok' => true]);
 }
 

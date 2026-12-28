@@ -315,7 +315,7 @@ const publico = async () => (await new Navegador().pedir('catalogo')).json;
     esperar((await publico()).categorias.some(c => c.id === 'grampas'), 'no es pública');
   });
 
-  for (const [nombre, st] of [['grampas', 409], ['GRAMPAS', 409], ['Tuercas', 409], ['Remaches y Clavos', 409], ['Varillas Roscadas', 409], ['remaches-clavos', 409], ['***', 400], ['', 400]]) {
+  for (const [nombre, st] of [['grampas', 409], ['GRAMPAS', 409], ['Tuercas', 409], ['Remaches', 409], ['Varillas Roscadas', 409], ['clavos', 409], ['***', 400], ['', 400]]) {
     await prueba('Categorías', `Rechaza "${nombre}" (${st})`, async () => {
       status(await admin.post('catalogo_categoria', { label: nombre, image: img1 }), st);
     });
@@ -409,7 +409,7 @@ const publico = async () => (await new Navegador().pedir('catalogo')).json;
 
   // ═══════════ Cierre de sesión ═══════════
   await prueba('Permisos', 'Después de salir, ya no puede escribir', async () => {
-    await admin.pedir('salir');
+    await admin.post('salir', {});
     status(await admin.post('catalogo_producto', valido()), 401);
   });
 

@@ -11,7 +11,7 @@ body.admin-body { background: var(--bg); }
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: radial-gradient(ellipse at center, #1a0a0a 0%, var(--bg) 70%);
+  background: var(--bg);
 }
 .login-card {
   background: var(--bg-card);
@@ -216,7 +216,7 @@ body.admin-body { background: var(--bg); }
   width: 52px; height: 52px;
   border-radius: 8px;
   object-fit: contain;
-  background: #1a1a1a;
+  background: #F1F5F9;
   flex-shrink: 0;
   padding: 4px;
 }

@@ -15,41 +15,18 @@ const MAX_IMAGENES = 4;
 
 const esc = distrijamEsc;
 
-// ── Sesión contra el servidor ─────────────────────────
+// ── Sesión contra el servidor (el detalle está en sesion.js) ──
 async function estadoSesion() {
   try {
-    const res = await fetch('api.php?a=estado', { cache: 'no-store' });
-    return await res.json();
+    return await DJ.estado();
   } catch (e) {
     return { ok: false, logueado: false, instalado: false, sinServidor: true };
   }
 }
 
-async function login(password, usuario = '') {
-  try {
-    const payload = usuario ? { usuario, clave: password } : { clave: password };
-    const res = await fetch('api.php?a=entrar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    return {
-      ok: res.ok && data.ok === true,
-      error: data.error || 'No se pudo entrar.',
-      usuario: data.usuario || 'admin',
-      nombre: data.nombre || 'Administrador',
-      rol: data.rol || 'admin'
-    };
-  } catch (e) {
-    return { ok: false, error: 'No hay conexión con el servidor.' };
-  }
-}
-
-async function logout() {
-  try { await fetch('api.php?a=salir'); } catch (e) {}
-  location.reload();
-}
+// El modo local es para ver el panel sin servidor en la computadora: en el
+// sitio real, sin conexión, mostraría un sistema vacío como si fuera el bueno
+const PERMITE_LOCAL = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$|\.github\.io$/.test(location.hostname);
 
 // ── API del catálogo ──────────────────────────────────
 async function apiCatalogo(accion, datos) {
@@ -64,7 +41,6 @@ async function apiCatalogo(accion, datos) {
     throw new Error('No hay conexión con el servidor.');
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) throw new Error('La sesión venció: volvé a entrar al panel.');
   if (!res.ok || data.ok !== true) throw new Error(data.error || 'No se pudo guardar.');
   return data;
 }
@@ -86,7 +62,6 @@ async function subirArchivo(dataUrl) {
     throw new Error('No hay conexión con el servidor.');
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) throw new Error('La sesión venció: volvé a entrar al panel.');
   if (res.status === 403) throw new Error('El servidor bloqueó la subida de la imagen (403).');
   if (!res.ok || data.ok !== true) throw new Error(data.error || 'No se pudo subir la imagen.');
   return data;
@@ -150,13 +125,20 @@ function itemsDelPanel() {
 }
 
 // ── UI: Show/hide ─────────────────────────────────────
+function quitarCargando() {
+  const c = document.getElementById('admin-cargando');
+  if (c) c.remove();
+}
 function showLogin() {
+  quitarCargando();
   document.getElementById('admin-login').style.display = 'flex';
   document.getElementById('admin-dashboard').style.display = 'none';
 }
-function showDashboard() {
+function showDashboard(rol = 'admin') {
+  quitarCargando();
   document.getElementById('admin-login').style.display = 'none';
   document.getElementById('admin-dashboard').style.display = 'block';
+  if (rol === 'deposito') return; // no edita el catálogo
   renderStats();
   renderProductList('all');
   cargarDatos();
@@ -202,7 +184,7 @@ function renderProductList(filter) {
     };
     container.innerHTML = `
       <div class="admin-empty-list">
-        <div class="icon">📦</div>
+        <div class="icon">${DJ.icono('caja', 34)}</div>
         <p>${vacio[filter] || (datosCargados ? 'No hay productos que mostrar.' : 'Cargando productos...')}</p>
       </div>`;
     return;
@@ -226,15 +208,15 @@ function renderProductList(filter) {
           <div class="admin-product-cat">
             <span class="admin-cat-dot"></span>
             ${esc(categorias[p.category] || p.category)}
-            <span style="color:var(--text-muted)">· ${(p.variants || []).length} medida(s)</span>
+            <span style="color:var(--text-muted)">· ${(p.variants || []).length} ${(p.variants || []).length === 1 ? 'medida' : 'medidas'}</span>
           </div>
         </div>
         ${etiquetas}
         <div class="admin-row-actions">
-          <button type="button" class="admin-edit-btn" data-id="${esc(p.id)}" title="Editar producto">✎</button>
+          <button type="button" class="admin-edit-btn" data-id="${esc(p.id)}" title="Editar" aria-label="Editar ${esc(p.name)}">${DJ.icono('editar')}</button>
           ${esBase
-            ? `<button type="button" class="admin-hide-btn" data-id="${esc(p.id)}" title="${p.oculto ? 'Mostrar en el sitio' : 'Ocultar del sitio'}">${p.oculto ? '↺' : '👁'}</button>`
-            : `<button type="button" class="admin-delete-btn" data-id="${esc(p.id)}" title="Eliminar producto">✕</button>`}
+            ? `<button type="button" class="admin-hide-btn" data-id="${esc(p.id)}" title="${p.oculto ? 'Mostrar en el sitio' : 'Ocultar del sitio'}" aria-label="${p.oculto ? 'Mostrar' : 'Ocultar'} ${esc(p.name)}">${DJ.icono(p.oculto ? 'ver' : 'ocultar')}</button>`
+            : `<button type="button" class="admin-delete-btn" data-id="${esc(p.id)}" title="Eliminar" aria-label="Eliminar ${esc(p.name)}">${DJ.icono('borrar')}</button>`}
         </div>
       </div>`;
   }).join('');
@@ -256,7 +238,7 @@ function renderProductList(filter) {
 async function borrarProducto(id) {
   const p = EXTRA.productos.find(x => x.id === id);
   if (!p) return;
-  if (!confirm(`¿Eliminar "${p.name}" del catálogo?`)) return;
+  if (!await DJ.preguntar({ titulo: 'Eliminar producto', texto: `«${p.name}» deja de verse en el sitio y se borra del catálogo.`, si: 'Eliminar' })) return;
   try {
     await apiCatalogo('catalogo_producto_borrar', { id });
     if (edicion && edicion.id === id) resetForm();
@@ -329,12 +311,14 @@ function renderGallery() {
 
     const img = document.createElement('img');
     img.src = src;
+    img.alt = `Foto ${index + 1}`;
 
     const btn = document.createElement('button');
     btn.className = 'remove-img-btn';
-    btn.textContent = '✕';
+    btn.innerHTML = DJ.icono('cerrar', 12);
     btn.type = 'button';
-    btn.title = 'Eliminar imagen';
+    btn.title = 'Quitar imagen';
+    btn.setAttribute('aria-label', `Quitar la imagen ${index + 1}`);
     btn.onclick = (e) => {
       e.stopPropagation();
       selectedImages.splice(index, 1);
@@ -359,10 +343,10 @@ function addVariantRow(v = {}) {
   row.className = 'variant-row';
 
   row.innerHTML = `
-    <input type="text" class="form-input variant-codigo" maxlength="40" placeholder="Código (opcional)" />
-    <input type="text" class="form-input variant-medida" maxlength="80" placeholder="Medida (Ej: Estándar, Largo, M8...)" required />
-    <input type="text" class="form-input variant-presentacion" maxlength="80" list="presentacion-list" placeholder="Presentación (Ej: Caja x 100 U.)" required />
-    <button type="button" class="remove-variant-btn" title="Eliminar medida">✕</button>
+    <input type="text" class="form-input variant-codigo" maxlength="40" placeholder="Código (opcional)" aria-label="Código de la medida" />
+    <input type="text" class="form-input variant-medida" maxlength="80" placeholder="Medida (ej: M8)" aria-label="Medida" required />
+    <input type="text" class="form-input variant-presentacion" maxlength="80" list="presentacion-list" placeholder="Presentación (ej: Caja x 100 U.)" aria-label="Presentación" required />
+    <button type="button" class="remove-variant-btn" title="Quitar medida" aria-label="Quitar medida">${DJ.icono('borrar', 16)}</button>
   `;
   row.querySelector('.variant-codigo').value = v.codigo || '';
   row.querySelector('.variant-medida').value = v.medida || '';
@@ -411,7 +395,7 @@ function empezarEdicion(id) {
   document.getElementById('variants-group').style.display = edicion.tipo === 'base' ? 'none' : '';
   document.getElementById('images-required').style.display = edicion.tipo === 'base' ? 'none' : '';
   document.getElementById('product-form-title').textContent = 'Editar Producto';
-  document.getElementById('btn-submit-product').textContent = '✓ Guardar cambios';
+  document.getElementById('btn-submit-product').textContent = 'Guardar cambios';
   const banner = document.getElementById('edit-banner');
   banner.style.display = 'block';
   banner.innerHTML = edicion.tipo === 'base'
@@ -478,7 +462,7 @@ async function handleAddProduct(e) {
         description: desc,
         images,
       });
-      showToast(`✓ "${esc(name || original.name)}" actualizado`, 'success');
+      showToast(`«${esc(name || original.name)}» actualizado`, 'success');
     } else {
       const r = await apiCatalogo('catalogo_producto', {
         id: edicion ? edicion.id : '',
@@ -488,7 +472,7 @@ async function handleAddProduct(e) {
         images,
         variants,
       });
-      showToast(r.nuevo ? `✓ "${esc(name)}" agregado al catálogo` : `✓ "${esc(name)}" actualizado`, 'success');
+      showToast(r.nuevo ? `«${esc(name)}» agregado al catálogo` : `«${esc(name)}» actualizado`, 'success');
     }
     resetForm();
     await cargarDatos();
@@ -522,19 +506,24 @@ function resetForm(enfocar = true) {
 
 // ── Toast ─────────────────────────────────────────────
 // El mensaje se inserta como HTML: quien lo llama escapa lo que venga de datos
-function showToast(message, type = 'info', duration = 3000) {
+function showToast(message, type = 'info', duration = 0) {
   let container = document.querySelector('.toast-container');
   if (!container) {
     container = document.createElement('div');
     container.className = 'toast-container';
+    container.setAttribute('role', 'status');
+    container.setAttribute('aria-live', 'polite');
     document.body.appendChild(container);
   }
+  while (container.children.length >= 4) container.firstElementChild.remove();
   const toast = document.createElement('div');
-  const icons = { success: '✓', error: '✕', info: '🔩' };
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<span>${icons[type] || '•'}</span> ${message}`;
+  toast.innerHTML = `${DJ.icono({ success: 'ok', error: 'cerrar' }[type] || 'info')} <span>${message}</span><button type="button" class="toast-cerrar" aria-label="Cerrar aviso">${DJ.icono('cerrar', 14)}</button>`;
+  toast.querySelector('.toast-cerrar').addEventListener('click', () => toast.remove());
   container.appendChild(toast);
-  setTimeout(() => toast.remove(), duration);
+  // Los errores quedan el tiempo que lleva leerlos
+  const largo = toast.textContent.length;
+  setTimeout(() => toast.remove(), Math.max(duration, type === 'error' ? Math.max(6000, largo * 75) : Math.max(3000, largo * 55)));
 }
 
 // ── Category Management ───────────────────────────────
@@ -562,13 +551,13 @@ function renderCategoriesList() {
     <div style="display:flex; align-items:center; gap:10px; background:var(--bg-card-2); padding:10px; border-radius:var(--radius); border:1px solid var(--border);">
       <img src="${esc(c.image)}" alt="${esc(c.label)}" style="width:32px; height:32px; object-fit:contain; border-radius:4px; background:white; padding:2px;" />
       <span style="flex:1; font-weight:600; color:var(--white);">${esc(c.label)}</span>
-      <button type="button" class="btn btn-secondary delete-cat-btn" data-id="${esc(c.id)}" style="padding:4px 8px; font-size:0.8rem; border-color:var(--red); color:var(--red);">✕ Eliminar</button>
+      <button type="button" class="btn btn-secondary delete-cat-btn" data-id="${esc(c.id)}" style="padding:4px 8px; font-size:0.8rem; border-color:var(--red); color:var(--red);">Eliminar</button>
     </div>
   `).join('');
 
   container.querySelectorAll('.delete-cat-btn').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm('¿Eliminar esta categoría?')) return;
+      if (!await DJ.preguntar({ titulo: 'Eliminar categoría', texto: 'Se quita del catálogo y de los filtros del sitio.', si: 'Eliminar' })) return;
       try {
         await apiCatalogo('catalogo_categoria_borrar', { id: btn.dataset.id });
         showToast('Categoría eliminada', 'info');
@@ -626,58 +615,55 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Sesión existente
   const errEl = document.getElementById('login-error');
-  estadoSesion().then(estado => {
-    if (estado.logueado) {
-      showDashboard();
-      document.dispatchEvent(new CustomEvent('distrijam:sesion-lista', { detail: estado }));
+  const aviso = (texto, boton, alTocar) => {
+    errEl.innerHTML = '<span></span>' + (boton ? ' <button type="button" class="erp-btn erp-btn--sm"></button>' : '');
+    errEl.firstElementChild.textContent = texto;
+    errEl.style.display = 'block';
+    if (boton) {
+      errEl.lastElementChild.textContent = boton;
+      errEl.lastElementChild.addEventListener('click', alTocar);
+    }
+  };
+  const abrirPanel = (detalle) => {
+    errEl.style.display = 'none';
+    showDashboard(detalle.rol);
+    document.dispatchEvent(new CustomEvent('distrijam:sesion-lista', { detail: detalle }));
+  };
+  const revisarSesion = () => estadoSesion().then(estado => {
+    if (estado.logueado) { abrirPanel(estado); return; }
+    showLogin();
+    if (estado.sinServidor && PERMITE_LOCAL) {
+      aviso('No hay conexión con el servidor PHP.', 'Entrar en modo local', () => abrirPanel({ logueado: true, modoLocal: true, usuario: 'admin', nombre: 'Administrador (Local)', rol: 'admin' }));
+    } else if (estado.sinServidor) {
+      aviso('No hay conexión con el sistema.', 'Reintentar', revisarSesion);
+      window.addEventListener('online', revisarSesion, { once: true });
+    } else if (!estado.instalado) {
+      aviso('El panel todavía no está configurado en el servidor.');
     } else {
-      showLogin();
-      if (estado.sinServidor) {
-        errEl.innerHTML = 'No hay conexión con el servidor PHP. <button type="button" id="erp-modo-local-btn" class="erp-btn erp-btn--sm" style="margin-left:8px;">Entrar en modo local</button>';
-        errEl.style.display = 'block';
-        const btnLocal = document.getElementById('erp-modo-local-btn');
-        if (btnLocal) {
-          btnLocal.addEventListener('click', () => {
-            errEl.style.display = 'none';
-            showDashboard();
-            document.dispatchEvent(new CustomEvent('distrijam:sesion-lista', {
-              detail: { logueado: true, modoLocal: true, usuario: 'admin', nombre: 'Administrador (Local)', rol: 'admin' }
-            }));
-          });
-        }
-      } else if (!estado.instalado) {
-        errEl.textContent = 'El panel todavía no está configurado en el servidor.';
-        errEl.style.display = 'block';
-      }
+      errEl.style.display = 'none';
+      if (window.matchMedia('(hover: hover)').matches) document.getElementById('login-username').focus();
     }
   });
+  revisarSesion();
 
   // Login
   document.getElementById('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const campoUser = document.getElementById('login-username');
     const campo = document.getElementById('login-password');
     const boton = e.target.querySelector('button[type=submit]');
-    if (boton) { boton.disabled = true; boton.textContent = 'Entrando…'; }
-
-    const r = await login(campo.value, campoUser ? campoUser.value.trim() : '');
-
-    if (boton) { boton.disabled = false; boton.textContent = 'Ingresar →'; }
-
-    if (r.ok) {
-      errEl.style.display = 'none';
-      showDashboard();
-      document.dispatchEvent(new CustomEvent('distrijam:sesion-lista', { detail: r }));
-    } else {
-      errEl.textContent = r.error;
-      errEl.style.display = 'block';
-      campo.value = '';
-      campo.focus();
-    }
+    boton.disabled = true;
+    boton.textContent = 'Ingresando…';
+    const r = await DJ.entrar(campo.value, document.getElementById('login-username').value.trim(), document.getElementById('login-recordar').checked);
+    boton.disabled = false;
+    boton.textContent = 'Ingresar';
+    campo.value = '';
+    if (r.ok) { abrirPanel(r); return; }
+    aviso(r.error);
+    campo.focus();
   });
 
   // Logout
-  document.getElementById('logout-btn').addEventListener('click', logout);
+  document.getElementById('logout-btn').addEventListener('click', () => DJ.salir());
 
   // Add product form
   document.getElementById('add-product-form').addEventListener('submit', handleAddProduct);

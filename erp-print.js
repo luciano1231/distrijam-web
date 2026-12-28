@@ -2,7 +2,7 @@
    DISTRIJAM — erp-print.js
    Motor de impresión vectorial:
    - Código de barras Code 128B en SVG puro
-   - Código QR ISO/IEC 18004 (Byte Mode, Versiones 1-8, ECC L) en SVG puro
+   - Código QR ISO/IEC 18004 (Byte Mode, Versiones 1-14, ECC L) en SVG puro
    - Etiquetas de Cajas (Térmica 100x150mm y Hoja A4 1/2/4 por carilla)
    - Documentos A4: Presupuesto X, Remito R, Factura/Nota A-B-C,
      Recibo de Cobro X y Resumen de Cuenta Corriente
@@ -72,7 +72,7 @@
     return `<svg class="dj-barcode-svg" viewBox="0 0 ${totalW} ${height}" width="100%" height="${height}" preserveAspectRatio="none" role="img" aria-label="Código de barras ${esc(clean)}"><rect width="${totalW}" height="${height}" fill="#fff"/><g fill="#000">${bars.join('')}</g></svg>`;
   }
 
-  /* ─────────────── QR Code SVG (ISO 18004 Byte Mode, V1-V8, ECC L) ─────────────── */
+  /* ─────────────── QR Code SVG (ISO 18004 Byte Mode, V1-V14, ECC L) ─────────────── */
   const QR_GF_EXP = new Uint8Array(512);
   const QR_GF_LOG = new Uint8Array(256);
   (function initGF() {
@@ -119,7 +119,8 @@
     return res.slice(data.length);
   }
 
-  // Versiones 1 a 8 con corrección L: [capacidadBytes, totalCodewords, blocks: [[numBlocks, dataCw, ecCw], ...], alignPos]
+  // Versiones 1 a 14 con corrección L: [capacidadBytes, blocks: [[numBlocks, dataCw, ecCw], ...], alignPos]
+  // (desde la V10 el largo en modo byte ocupa 16 bits, por eso la capacidad baja 1 byte)
   const QR_SPECS = [
     null,
     { ver: 1, cap: 17,  blocks: [[1, 19, 7]],  align: [] },
@@ -130,13 +131,19 @@
     { ver: 6, cap: 134, blocks: [[2, 68, 18]], align: [6, 34] },
     { ver: 7, cap: 154, blocks: [[2, 78, 20]], align: [6, 22, 38] },
     { ver: 8, cap: 192, blocks: [[2, 97, 24]], align: [6, 24, 42] },
+    { ver: 9, cap: 230, blocks: [[2, 116, 30]], align: [6, 26, 46] },
+    { ver: 10, cap: 271, blocks: [[2, 68, 18], [2, 69, 18]], align: [6, 28, 50] },
+    { ver: 11, cap: 321, blocks: [[4, 81, 20]], align: [6, 30, 54] },
+    { ver: 12, cap: 367, blocks: [[2, 92, 24], [2, 93, 24]], align: [6, 32, 58] },
+    { ver: 13, cap: 425, blocks: [[4, 107, 26]], align: [6, 34, 62] },
+    { ver: 14, cap: 458, blocks: [[3, 115, 30], [1, 116, 30]], align: [6, 26, 46, 66] },
   ];
 
   // Format bits precalculados para ECC L (01) y máscaras 0..7 (con máscara 0x5412 aplicada)
   const QR_FORMAT_L = [0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976];
   const QR_VERSION_INFO = {
-    7: 0x07c94,
-    8: 0x085bc,
+    7: 0x07c94, 8: 0x085bc, 9: 0x09a99, 10: 0x0a4d3,
+    11: 0x0bbf6, 12: 0x0c762, 13: 0x0d847, 14: 0x0e60d,
   };
 
   function utf8Bytes(str) {
@@ -150,7 +157,7 @@
     const bytes = utf8Bytes(texto);
     let spec = QR_SPECS.find((s) => s && bytes.length <= s.cap);
     if (!spec) {
-      spec = QR_SPECS[8];
+      spec = QR_SPECS[QR_SPECS.length - 1];
       bytes.length = spec.cap;
     }
 
@@ -161,7 +168,7 @@
     };
 
     pushBits(0b0100, 4); // Byte mode
-    pushBits(bytes.length, 8);
+    pushBits(bytes.length, spec.ver >= 10 ? 16 : 8);
     bytes.forEach((b) => pushBits(b, 8));
 
     const maxBits = totalDataCw * 8;
@@ -238,9 +245,12 @@
 
     // Alignment
     const pos = spec.align;
+    const ultimo = pos[pos.length - 1];
     for (const r of pos) {
       for (const c of pos) {
-        if (func[r][c]) continue;
+        // Sólo se omiten las 3 que caen sobre los patrones de esquina
+        // (las que caen sobre la fila/columna de timing sí van).
+        if ((r === 6 && c === 6) || (r === 6 && c === ultimo) || (r === ultimo && c === 6)) continue;
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
             const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
@@ -334,16 +344,19 @@
 
     const finalMat = mat.map((row, r) => row.map((v, c) => (func[r][c] ? v : (v ^ (maskFn[bestMask](r, c) ? 1 : 0)))));
     const fmt = QR_FORMAT_L[bestMask];
+    // Información de formato (ISO 18004 §7.9): copia 1 alrededor del patrón
+    // superior izquierdo, copia 2 repartida entre los otros dos. [fila][columna]
     for (let i = 0; i < 15; i++) {
       const bit = (fmt >> i) & 1;
-      if (i < 6) finalMat[8][i] = bit;
-      else if (i < 8) finalMat[8][i + 1] = bit;
-      else finalMat[8][size - 15 + i] = bit;
+      if (i < 6) finalMat[i][8] = bit;
+      else if (i < 8) finalMat[i + 1][8] = bit;
+      else if (i === 8) finalMat[8][7] = bit;
+      else finalMat[8][14 - i] = bit;
 
-      if (i < 8) finalMat[size - 1 - i][8] = bit;
-      else if (i < 9) finalMat[15 - i][8] = bit;
-      else finalMat[14 - i][8] = bit;
+      if (i < 8) finalMat[8][size - 1 - i] = bit;
+      else finalMat[size - 15 + i][8] = bit;
     }
+    finalMat[size - 8][8] = 1; // módulo oscuro fijo
 
     return finalMat;
   }
@@ -496,7 +509,7 @@
   function etiquetaTipoComprobante(tipo) {
     const map = {
       presupuesto_x: { letra: 'X', titulo: 'PRESUPUESTO', sub: 'Documento no válido como Factura', cod: '' },
-      remito_r: { letra: 'R', titulo: 'REMITO', sub: 'Documento no válido como Factura', cod: 'Cod. 91' },
+      remito_r: { letra: 'X', titulo: 'REMITO INTERNO', sub: 'Documento no válido como Factura', cod: '' },
       recibo_x: { letra: 'X', titulo: 'RECIBO OFICIAL', sub: 'Comprobante de cobro interno', cod: '' },
       factura_a: { letra: 'A', titulo: 'FACTURA', sub: 'Original', cod: 'Cod. 01' },
       factura_b: { letra: 'B', titulo: 'FACTURA', sub: 'Original', cod: 'Cod. 06' },
@@ -511,8 +524,316 @@
     return map[tipo] || { letra: 'X', titulo: String(tipo || 'COMPROBANTE').toUpperCase(), sub: '', cod: '' };
   }
 
+  /* ─────────────── Factura / Nota A-B-C con el formato oficial de Distrijam ───────────────
+     Réplica del comprobante del sistema anterior: letra + código ARCA y QR al
+     centro, cuadro del cliente, detalle "CÓDIGO | DESCRIPCIÓN", "Sigue en pág." /
+     "Viene de pág." con subtotal arrastrado, Otros Tributos (percepción IIBB),
+     cuadro de totales de 3 filas y la leyenda de descuentos por fecha de pago. */
+  const TIPO_CMP_ARCA = {
+    factura_a: 1, nota_debito_a: 2, nota_credito_a: 3,
+    factura_b: 6, nota_debito_b: 7, nota_credito_b: 8,
+    factura_c: 11, nota_debito_c: 12, nota_credito_c: 13,
+  };
+  const esFiscal = (tipo) => Object.prototype.hasOwnProperty.call(TIPO_CMP_ARCA, tipo);
+
+  // $1.281.908,88 (sin espacio, como el sistema anterior)
+  const moneyFx = (n) => '$' + new Intl.NumberFormat('es-AR', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  }).format(Number(n) || 0);
+  const pctFx = (n) => `${(Number(n) || 0).toFixed(2)}%`;
+  const pctCorto = (n) => `${Number((Number(n) || 0).toFixed(2))}%`;
+  const cantFx = (n) => {
+    const v = Number(n) || 0;
+    return Number.isInteger(v) ? String(v) : v.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  };
+
+  function partesNumero(comp) {
+    const m = String(comp.numero || '').match(/(\d{1,5})-(\d{1,8})\s*$/);
+    return {
+      ptoVta: m ? Number(m[1]) : Number(String(comp.puntoVenta || '').replace(/\D/g, '')) || 0,
+      nroCmp: m ? Number(m[2]) : 0,
+    };
+  }
+
+  // QR según la especificación de ARCA (ex AFIP) para comprobantes electrónicos
+  function urlQrArca(comp, emp) {
+    const { ptoVta, nroCmp } = partesNumero(comp);
+    const docRec = String(comp.clienteCuit || '').replace(/\D/g, '');
+    const datos = {
+      ver: 1,
+      fecha: String(comp.fechaEmision || '').slice(0, 10),
+      cuit: Number(String(emp.cuit || '').replace(/\D/g, '')),
+      ptoVta,
+      tipoCmp: TIPO_CMP_ARCA[comp.tipo],
+      nroCmp,
+      importe: Number((Number(comp.total) || 0).toFixed(2)),
+      moneda: 'PES',
+      ctz: 1,
+      tipoDocRec: docRec.length === 11 ? 80 : (docRec ? 96 : 99),
+      nroDocRec: Number(docRec || 0),
+      tipoCodAut: 'E',
+      codAut: Number(String(comp.cae || '').replace(/\D/g, '')),
+    };
+    const json = JSON.stringify(datos);
+    const b64 = typeof btoa === 'function'
+      ? btoa(unescape(encodeURIComponent(json)))
+      : Buffer.from(json, 'utf8').toString('base64');
+    return 'https://www.afip.gob.ar/fe/qr/?p=' + b64;
+  }
+
+  // Reparte el detalle en hojas: 26 renglones por hoja, y la última necesita
+  // lugar para el cuadro de totales (hasta 18 renglones).
+  function paginarItems(items, porHoja = 26, enUltima = 18) {
+    const resto = items.slice();
+    const hojas = [];
+    while (resto.length > enUltima) hojas.push(resto.splice(0, porHoja));
+    hojas.push(resto);
+    return hojas;
+  }
+
+  const FX_CSS = `
+    .fx-hoja { box-sizing:border-box; height:270mm; display:flex; flex-direction:column; color:#000; background:#fff;
+      font-family: Arial, Helvetica, sans-serif; font-size:9.5px; line-height:1.3; page-break-after:always; break-after:page; }
+    .fx-hoja:last-child { page-break-after:auto; break-after:auto; }
+    .fx-caja { border:1px solid #000; }
+    .fx-cab { display:grid; grid-template-columns: 1fr 150px 1fr; border:1px solid #000; }
+    .fx-emisor { padding:6px 8px; font-size:10px; }
+    .fx-emisor img { height:46px; width:auto; display:block; margin-bottom:6px; }
+    .fx-emisor .fx-sub { font-size:9px; font-weight:700; letter-spacing:.2em; margin:-4px 0 6px; }
+    .fx-emisor .fx-razon { font-size:11.5px; margin-bottom:1px; }
+    .fx-letra { text-align:center; padding:6px 4px; display:flex; flex-direction:column; align-items:center; }
+    .fx-letra-l { font-size:44px; line-height:1; font-weight:400; }
+    .fx-letra-c { font-size:10px; margin:2px 0 4px; }
+    .fx-datos { padding:6px 8px; font-size:10px; }
+    .fx-datos .fx-tit { font-size:15px; text-align:right; }
+    .fx-datos .fx-fecha, .fx-datos .fx-orig { text-align:center; }
+    .fx-datos .fx-orig { font-size:13px; margin:4px 0 10px; }
+    .fx-datos .fx-iva { font-size:11.5px; margin-top:16px; }
+    .fx-cli { border:1px solid #000; border-top:0; padding:6px 8px; display:grid; grid-template-columns: 52px 1fr 1fr auto; column-gap:6px; font-size:10px; min-height:62px; }
+    .fx-cli .fx-cod { text-align:right; }
+    .fx-tabla { width:100%; border-collapse:collapse; margin-top:10px; font-size:9px; }
+    .fx-tabla thead th { background:#DCDCDC; border-top:1px solid #000; border-bottom:1px solid #000; font-weight:400; font-size:10.5px; padding:4px 6px; text-align:center; }
+    .fx-tabla thead th:first-child { border-left:1px solid #000; }
+    .fx-tabla thead th:last-child { border-right:1px solid #000; }
+    .fx-tabla thead th.fx-l { text-align:left; padding-left:50px; }
+    .fx-tabla td { padding:3.2px 4px; vertical-align:top; }
+    .fx-tabla .fx-n { text-align:right; white-space:nowrap; }
+    .fx-tabla .fx-c { text-align:center; white-space:nowrap; }
+    .fx-tabla .fx-unid { font-size:7px; vertical-align:top; margin-left:4px; }
+    .fx-arrastre td { font-size:10.5px; padding:6px 4px 8px; }
+    .fx-arrastre .fx-big { font-size:14px; }
+    .fx-tributos td { font-size:10px; padding-top:4px; }
+    .fx-relleno { flex:1; }
+    .fx-medios { font-size:9px; border-bottom:1px solid #000; padding-bottom:1px; }
+    .fx-recibi { font-size:9px; border:1px solid #000; border-top:0; border-bottom:0; padding:2px 6px; display:inline-block; }
+    .fx-tot { width:100%; border:1px solid #000; border-collapse:collapse; font-size:10.5px; margin-top:6px; }
+    .fx-tot td { padding:5px 6px; white-space:nowrap; }
+    .fx-tot .fx-n { text-align:right; }
+    .fx-tot .fx-total { font-size:14.5px; border-top:1px solid #000; }
+    .fx-pie { margin-top:14px; font-size:10px; }
+    .fx-pie-l1 { display:flex; justify-content:space-between; }
+    .fx-pie-l2 { display:flex; justify-content:space-between; align-items:flex-end; margin-top:14px; font-size:8px; line-height:1.15; }
+    .fx-pie-l2 .fx-pag { font-size:10px; white-space:nowrap; padding-right:40px; }
+    .fx-asoc { font-size:10px; margin-top:6px; }
+  `;
+
+  function htmlComprobanteFiscal(comp, empresa = {}) {
+    const tipoInfo = etiquetaTipoComprobante(comp.tipo);
+    const codArca = String(TIPO_CMP_ARCA[comp.tipo] || 0).padStart(3, '0');
+    const emp = {
+      nombre: empresa.empresa || empresa.nombre || 'DISTRIJAM S.A.',
+      direccion: empresa.direccion || 'IBERA 1740',
+      localidad: empresa.localidad || 'Corrientes',
+      telefono: empresa.telefono || '3794 007195',
+      email: empresa.email || 'autoperforantes@distrijam.com.ar',
+      cuit: empresa.cuit || '30-71566968-0',
+      dgr: empresa.dgr || '30-71566968-0',
+      inicioActividades: empresa.inicioActividades || '01/08/2017',
+      condicionIva: empresa.condicionIva || 'IVA Responsable Inscripto',
+      subtitulo: empresa.subtitulo || 'DISTRIBUIDORA MAYORISTA',
+    };
+    const esFactura = String(comp.tipo).startsWith('factura_');
+    const esCredito = String(comp.tipo).startsWith('nota_credito_');
+    // La leyenda de descuentos por fecha de pago va sólo en las facturas
+    const leyenda = !esFactura ? '' : empresa.leyendaFactura != null ? String(empresa.leyendaFactura) : [
+      'MUY IMPORTANTE: Esta factura estará sujeta a los siguientes descuentos',
+      'Pagos a 30 dias 15% + 15% (27,75%) de descuento',
+      'Pagos a 60 dias 15%',
+      'DESCUENTOS SUJETO A FECHA DE PAGO',
+    ].join('\n');
+
+    const ivaPct = Number(comp.ivaPct ?? 21);
+    const items = (comp.items || []).map((it) => {
+      const qty = Number(it.qty) || 0;
+      const precio = Number(it.precio) || 0;
+      const desc = it.descripcion
+        || [it.nombre, it.medida].filter(Boolean).join(' ') + (it.presentacion ? ` X ${it.presentacion}` : '');
+      return {
+        detalle: it.variantId && it.variantId !== 'BONIF' ? `${it.variantId} | ${desc}` : desc,
+        qty, precio,
+        importe: Number(it.subtotal) || Math.round(qty * precio * 100) / 100,
+      };
+    });
+    const hojas = paginarItems(items);
+    const totalHojas = hojas.length;
+
+    const condVenta = comp.condicionVenta === 'contado' ? 'Contado' : 'Cuenta Corriente';
+    const codCli = comp.clienteCodigo
+      ? `(Cód. ${esc(String(comp.clienteCodigo).replace(/\D/g, '').padStart(9, '0') || comp.clienteCodigo)})` : '';
+    const qr = comp.cae ? generarQrSvg(urlQrArca(comp, emp), 112) : '';
+
+    const subtotal = Number(comp.subtotal ?? comp.neto) || 0;
+    const percPct = Number(comp.percepcionPct) || 0;
+    const percMonto = Number(comp.percepcionMonto) || 0;
+    const percJur = comp.percepcionJurisdiccion || '';
+
+    let acumulado = 0;
+    const paginas = hojas.map((filas, idx) => {
+      const nroHoja = idx + 1;
+      const esUltima = nroHoja === totalHojas;
+      const vieneDe = acumulado;
+      filas.forEach((f) => { acumulado += f.importe; });
+
+      const filasHtml = filas.map((f) => `
+        <tr>
+          <td>${esc(f.detalle)}</td>
+          <td class="fx-c">${cantFx(f.qty)}<span class="fx-unid">Unidad</span></td>
+          <td class="fx-n">${moneyFx(f.precio)}</td>
+          <td class="fx-c">${pctCorto(ivaPct)}</td>
+          <td class="fx-c"></td>
+          <td class="fx-n">${moneyFx(f.importe)}</td>
+        </tr>`).join('');
+
+      const vieneHtml = nroHoja > 1 ? `
+        <tr class="fx-arrastre">
+          <td colspan="2" style="padding-left:150px; white-space:nowrap;">Viene de pág. : <span style="margin-left:50px;">${nroHoja - 1}</span></td>
+          <td class="fx-n" colspan="2">Subtotal:</td>
+          <td class="fx-n fx-big" colspan="2">${moneyFx(vieneDe)}</td>
+        </tr>` : '';
+
+      const tributosHtml = esUltima && percMonto > 0 ? `
+        <tr class="fx-tributos">
+          <td>Otros Tributos: <span style="margin-left:40px;">PERCEPCIONES ${esc(percJur)}</span></td>
+          <td class="fx-c">${percPct ? pctFx(percPct) : ''}</td>
+          <td>${moneyFx(percMonto)}</td>
+          <td colspan="3"></td>
+        </tr>` : '';
+
+      const asociadoHtml = esUltima && comp.comprobanteAsociadoNumero ? `
+        <div class="fx-asoc">Comprobante asociado: Factura ${esc(tipoInfo.letra)} ${esc(comp.comprobanteAsociadoNumero)}</div>` : '';
+
+      const cierreHtml = esUltima ? `
+        <div class="fx-medios">Medios de Pago | Condiciones de Venta</div>
+        <div class="fx-recibi">${esCredito ? 'Se acredita en:' : 'Recibi(mos):'} <span style="margin-left:6px;">${esc(condVenta)} ${moneyFx(comp.total)}</span></div>
+        <table class="fx-tot">
+          <tr>
+            <td>Subtotal:</td><td></td><td class="fx-n">${moneyFx(subtotal)}</td>
+            <td>Subtotal:</td><td class="fx-n">${moneyFx(comp.neto)}</td>
+            <td>IVA:</td><td class="fx-n">${pctFx(ivaPct)}</td><td class="fx-n">${moneyFx(comp.ivaMonto)}</td>
+            <td>Percep.:</td><td class="fx-n">${moneyFx(percMonto)}</td>
+          </tr>
+          <tr>
+            <td>Bonif.:</td><td class="fx-n">${pctFx(comp.descuentoPct)}</td><td class="fx-n">${moneyFx(comp.descuentoMonto)}</td>
+            <td>No Gravado:</td><td class="fx-n">${moneyFx(0)}</td>
+            <td>IVA:</td><td class="fx-n">${pctFx(0)}</td><td class="fx-n">${moneyFx(0)}</td>
+            <td>Percep. IVA:</td><td class="fx-n">${moneyFx(0)}</td>
+          </tr>
+          <tr>
+            <td>Recargo:</td><td class="fx-n">${pctFx(0)}</td><td class="fx-n">${moneyFx(0)}</td>
+            <td colspan="4"></td>
+            <td class="fx-total" colspan="2" style="text-align:center;">TOTAL:</td>
+            <td class="fx-total fx-n">${moneyFx(comp.total)}</td>
+          </tr>
+        </table>` : `
+        <table class="fx-tabla"><tr class="fx-arrastre">
+          <td style="padding-left:150px;">Sigue en pág. : <span style="margin-left:50px;">${nroHoja + 1}</span></td>
+          <td class="fx-n">Subtotal:</td>
+          <td class="fx-n fx-big" style="width:130px;">${moneyFx(acumulado)}</td>
+        </tr></table>`;
+
+      return `
+      <div class="fx-hoja">
+        <header class="fx-cab">
+          <div class="fx-emisor">
+            <img src="Logo/LogoDistrijamCompleto.png" alt="${esc(emp.nombre)}" />
+            <div class="fx-sub">${esc(emp.subtitulo)}</div>
+            <div class="fx-razon">${esc(emp.nombre)}</div>
+            <div>${esc(emp.direccion)}</div>
+            <div>${esc(emp.localidad)}</div>
+            <div>Tel.: &nbsp; ${esc(emp.telefono)}</div>
+            <div>email: &nbsp;${esc(emp.email)}</div>
+          </div>
+          <div class="fx-letra">
+            <div class="fx-letra-l">${esc(tipoInfo.letra)}</div>
+            <div class="fx-letra-c">Codigo ${codArca}</div>
+            ${qr}
+          </div>
+          <div class="fx-datos">
+            <div class="fx-tit">${esc(tipoInfo.titulo)}: &nbsp; ${esc(comp.numero || '')}</div>
+            <div class="fx-fecha">Fecha: &nbsp;${fmtFecha(comp.fechaEmision || comp.fecha)}</div>
+            <div class="fx-orig">Original</div>
+            <div>CUIT Nro.: &nbsp; ${esc(emp.cuit)}</div>
+            <div>DGR Nro. &nbsp;&nbsp; ${esc(emp.dgr)}</div>
+            <div>Inicio Actividades: &nbsp;&nbsp; ${esc(emp.inicioActividades)}</div>
+            <div class="fx-iva">${esc(emp.condicionIva)}</div>
+          </div>
+        </header>
+        <section class="fx-cli">
+          <div>Cliente:</div>
+          <div>
+            <div>${esc(comp.clienteNombre || 'Consumidor Final')}</div>
+            <div style="padding-left:2px;">${esc(comp.clienteDireccion || '')}</div>
+            <div style="padding-left:2px;">${esc(comp.clienteLocalidad || '')}</div>
+            <div style="padding-left:2px;">${comp.clienteCuit ? 'CUIT: &nbsp;' + esc(comp.clienteCuit) : ''} &nbsp;&nbsp;&nbsp; ${esc(comp.clienteCondicion || '')}</div>
+          </div>
+          <div>
+            <div>&nbsp;</div>
+            <div>${esc(comp.clienteTelefono || '')}</div>
+            <div style="display:flex; gap:40px;"><span>${esc(String(comp.clienteProvincia || '').toUpperCase())}</span></div>
+            <div></div>
+          </div>
+          <div class="fx-cod">
+            <div>${codCli}</div>
+            <div style="text-align:left; margin-top:16px;">${comp.vendedor ? 'Vendedor: ' + esc(comp.vendedor) : ''}</div>
+            <div style="text-align:left;">${esc(condVenta)}</div>
+          </div>
+        </section>
+        <table class="fx-tabla">
+          <thead><tr>
+            <th class="fx-l">DETALLE</th><th style="width:66px;">CANTIDAD</th><th style="width:92px;">PRECIO UNIT.</th>
+            <th style="width:34px;">IVA</th><th style="width:44px;">BONIF.</th><th style="width:84px;">IMPORTE</th>
+          </tr></thead>
+          <tbody>${vieneHtml}${filasHtml}${tributosHtml}</tbody>
+        </table>
+        ${asociadoHtml}
+        <div class="fx-relleno"></div>
+        ${cierreHtml}
+        <footer class="fx-pie">
+          <div class="fx-pie-l1">
+            <span></span>
+            <span>${comp.cae ? `Nro.CAE: ${esc(comp.cae)} Vencimiento CAE: ${fmtFecha(comp.vtoCae)}` : 'Comprobante sin CAE'}</span>
+          </div>
+          <div class="fx-pie-l2">
+            <div>${esc(leyenda).replace(/\n/g, '<br>')}</div>
+            <div class="fx-pag">Página: &nbsp;&nbsp;&nbsp; ${nroHoja}</div>
+          </div>
+        </footer>
+      </div>`;
+    });
+
+    return `<style>${FX_CSS}</style>${paginas.join('')}`;
+  }
+
   function imprimirComprobante(comp, empresa = {}, opts = {}) {
     const tipoInfo = etiquetaTipoComprobante(comp.tipo);
+    if (esFiscal(comp.tipo) && opts.formato !== 'simple') {
+      imprimirHtml(
+        htmlComprobanteFiscal(comp, empresa),
+        `${String(comp.tipo).startsWith('nota_credito') ? 'NC' : (String(comp.tipo).startsWith('nota_debito') ? 'ND' : 'FC')}_${tipoInfo.letra}_${comp.numero || ''}_${String(comp.fechaEmision || '').slice(0, 10)}_${String(comp.clienteCuit || '').replace(/\D/g, '')}`,
+        '@media print { @page { size: A4; margin: 12mm; } }'
+      );
+      return;
+    }
     const mostrarPrecios = opts.mostrarPrecios !== false && comp.tipo !== 'remito_r' ? true : Boolean(opts.valorizado);
     const emp = {
       nombre: empresa.empresa || empresa.nombre || 'DISTRIJAM S.A.',
@@ -581,7 +902,7 @@
         <tr>
           <td class="pq-cod">${esc(it.variantId || '—')}</td>
           <td>${esc(it.nombre || '')}${it.medida ? ' ' + esc(it.medida) : ''}${it.presentacion ? ' · ' + esc(it.presentacion) : ''}</td>
-          <td class="pq-num">${it.qty}</td>
+          <td class="pq-num">${cantFx(it.qty)}</td>
           <td class="pq-uni">Un.</td>
           ${mostrarPrecios ? `
             <td class="pq-num">${money(it.precio)}</td>
@@ -633,6 +954,7 @@
           <div class="pq-pie-izq">
             ${comp.observaciones ? `<div class="pq-nota"><strong>Observaciones:</strong> ${esc(comp.observaciones)}</div>` : ''}
             ${comp.transporte ? `<div><strong>Transporte / Expreso:</strong> ${esc(comp.transporte)}${comp.bultos ? ` · <strong>Bultos:</strong> ${comp.bultos}` : ''}</div>` : ''}
+            ${comp.tipo === 'remito_r' && comp.direccionEntrega ? `<div><strong>Entregar en:</strong> ${esc(comp.direccionEntrega)}</div>` : ''}
             ${comp.cae ? `<div class="pq-cae-box"><strong>CAE N°:</strong> ${esc(comp.cae)} &nbsp;·&nbsp; <strong>Vto. CAE:</strong> ${fmtFecha(comp.vtoCae)}</div>` : ''}
             ${comp.tipo === 'presupuesto_x' ? `<div class="pq-validez">Presupuesto válido por ${empresa.diasValidez || 7} días.</div>` : ''}
           </div>
@@ -706,8 +1028,15 @@
         <td>${esc(m.concepto || '')}</td>
         <td class="pq-num">${m.tipo === 'debe' ? money(m.monto) : '—'}</td>
         <td class="pq-num">${m.tipo === 'haber' ? money(m.monto) : '—'}</td>
-        <td class="pq-num"><strong>${money(m.saldoAcumulado)}</strong></td>
+        <td class="pq-num"><strong>${money(m.saldoAcumulado ?? m.saldoAcum)}</strong></td>
       </tr>`).join('') || '<tr><td colspan="6">Sin movimientos registrados.</td></tr>';
+    const filaAnterior = res.desde ? `
+      <tr>
+        <td>${fmtFecha(res.desde)}</td><td></td><td><strong>Saldo anterior</strong></td><td></td><td></td>
+        <td class="pq-num"><strong>${money(res.saldoAnterior)}</strong></td>
+      </tr>` : '';
+    const periodo = res.desde || res.hasta
+      ? `Período: ${res.desde ? fmtFecha(res.desde) : 'inicio'} al ${res.hasta ? fmtFecha(res.hasta) : 'hoy'}` : '';
 
     const html = `
       <div class="pq-hoja">
@@ -737,7 +1066,7 @@
           <div class="pq-cli-der">
             <div><strong>Total Cargos:</strong> ${money(res.debeTotal)}</div>
             <div><strong>Total Abonado:</strong> ${money(res.haberTotal)}</div>
-            <div style="font-size:13px; margin-top:4px;"><strong>SALDO ACTUAL: ${money(res.saldoActual)}</strong></div>
+            <div style="font-size:13px; margin-top:4px;"><strong>${res.desde || res.hasta ? 'SALDO AL CIERRE' : 'SALDO ACTUAL'}: ${money(res.saldoActual)}</strong></div>
           </div>
         </section>
         <table class="pq-tabla">
@@ -751,8 +1080,9 @@
               <th class="pq-num">Saldo</th>
             </tr>
           </thead>
-          <tbody>${filas}</tbody>
+          <tbody>${filaAnterior}${filas}</tbody>
         </table>
+        ${periodo ? `<div class="pq-nota" style="margin-top:8px;">${esc(periodo)}</div>` : ''}
         ${emp.cbu ? `
           <div class="pq-nota" style="margin-top:24px;">
             <strong>Datos bancarios para transferencias:</strong>
@@ -763,13 +1093,64 @@
     imprimirHtml(html, `Estado de Cuenta ${cli.nombre || ''} ${new Date().toLocaleDateString('es-AR')}`, '@media print { @page { size: A4; margin: 12mm; } }');
   }
 
+  /* ─────────────── Listados (reportes) en A4 ───────────────
+     opts: { titulo, subtitulo, empresa, columnas: [{ label, num }], filas: [[...]],
+             grupos: [{ titulo, filas, totales }], totales: [...], apaisado } */
+  function imprimirListado(opts = {}) {
+    const emp = opts.empresa || {};
+    const cols = opts.columnas || [];
+    const cel = (v, i) => {
+      const c = cols[i] || {};
+      const txt = v && typeof v === 'object' && 'html' in v ? v.html : esc(v == null ? '' : v);
+      return `<td class="${c.num ? 'pq-num' : ''}">${txt}</td>`;
+    };
+    const filaHtml = (f, cls = '') => `<tr class="${cls}">${f.map(cel).join('')}</tr>`;
+    const cuerpo = (opts.grupos || [{ filas: opts.filas || [], totales: null }]).map((g) => `
+      ${g.titulo ? `<tr class="pq-grupo"><td colspan="${cols.length}">${esc(g.titulo)}</td></tr>` : ''}
+      ${(g.filas || []).map((f) => filaHtml(f)).join('')}
+      ${g.totales ? filaHtml(g.totales, 'pq-subtotal') : ''}`).join('');
+    const html = `
+      <style>
+        .pq-listado .pq-tabla { font-size: 10px; }
+        .pq-listado .pq-grupo td { background: #EEE; font-weight: 700; padding-top: 7px; }
+        .pq-listado .pq-subtotal td { font-weight: 700; border-top: 1px solid #999; }
+        .pq-listado .pq-total td { font-weight: 800; border-top: 2px solid #222; font-size: 11px; }
+        .pq-listado-cab { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #222; padding-bottom: 6px; margin-bottom: 6px; }
+        .pq-listado-cab h1 { font-size: 16px; margin: 0; }
+        .pq-listado-cab .pq-listado-sub { font-size: 11px; color: #444; }
+      </style>
+      <div class="pq-hoja pq-listado">
+        <div class="pq-listado-cab">
+          <div>
+            <h1>${esc(opts.titulo || 'Listado')}</h1>
+            ${opts.subtitulo ? `<div class="pq-listado-sub">${esc(opts.subtitulo)}</div>` : ''}
+          </div>
+          <div class="pq-listado-sub" style="text-align:right;">
+            <strong>${esc(emp.razonSocial || emp.nombre || 'DISTRIJAM S.A.')}</strong><br />
+            Emitido ${new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}
+          </div>
+        </div>
+        <table class="pq-tabla">
+          <thead><tr>${cols.map((c) => `<th class="${c.num ? 'pq-num' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
+          <tbody>${cuerpo || `<tr><td colspan="${cols.length}">Sin datos para el período.</td></tr>`}</tbody>
+          ${opts.totales ? `<tfoot>${filaHtml(opts.totales, 'pq-total')}</tfoot>` : ''}
+        </table>
+      </div>`;
+    const size = opts.apaisado ? 'A4 landscape' : 'A4';
+    imprimirHtml(html, `${opts.titulo || 'Listado'} ${new Date().toLocaleDateString('es-AR')}`, `@media print { @page { size: ${size}; margin: 10mm; } }`);
+  }
+
   global.ErpPrint = {
     generarBarcodeSvg,
     generarQrSvg,
+    generarQrMatriz,
     renderEtiquetasHtml,
     imprimirEtiquetas,
     imprimirComprobante,
+    htmlComprobanteFiscal,
+    urlQrArca,
     imprimirEstadoCuenta,
+    imprimirListado,
     etiquetaTipoComprobante,
   };
 })(window);

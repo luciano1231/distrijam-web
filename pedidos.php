@@ -18,6 +18,8 @@ header('X-Content-Type-Options: nosniff');
 
 require __DIR__ . '/limite.php';
 
+date_default_timezone_set('America/Argentina/Buenos_Aires');
+
 const CARPETA_DATOS = '/datos_distrijam';
 const MAX_PEDIDOS_HORA = 30;   // pedidos nuevos por visitante
 const MAX_CUERPO = 65536;      // 64 KB por pedido

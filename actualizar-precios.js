@@ -196,6 +196,22 @@ function interpretar(filasCrudas) {
       cPrecio = (precios.find((p) => /lista ?1\b/.test(p.t)) || precios[0]).j;
     }
   }
+  // Ficha del artículo, si la planilla la trae: Rubro, Subrubro, Marca y Cod. Proveedor.
+  // Hay planillas con dos columnas "Marca": vale la de más a la derecha, que es la del artículo.
+  const attr = { rubro: -1, subrubro: -1, marca: -1, proveedor: -1, descripcion: -1 };
+  if (fEnc >= 0) {
+    filasCrudas[fEnc].celdas.forEach((c, j) => {
+      const t = sinTildes(c && c.valor).toLowerCase().replace(/\s+/g, ' ').trim();
+      if (!t || j === cCod || j === cPrecio) return;
+      if (/^descripcion$/.test(t)) { attr.descripcion = j; return; }
+      if (j === cDesc) return;
+      if (/^sub ?-?rubro$/.test(t)) attr.subrubro = j;
+      else if (/^rubro$/.test(t)) attr.rubro = j;
+      else if (/^marca$/.test(t)) attr.marca = j;
+      else if (attr.proveedor < 0 && /^(cod\.? ?)?proveedor$|^cod(igo)?\.? (de )?proveedor$/.test(t)) attr.proveedor = j;
+    });
+  }
+  const texto = (cel, j) => (j >= 0 && cel[j] && cel[j].valor !== null && cel[j].valor !== undefined ? String(cel[j].valor).trim() : '');
   if (fEnc < 0) {
     throw new Error('No se encontraron las columnas. El archivo tiene que tener una columna de código (SKU) y una de precio (Lista 1).');
   }
@@ -212,6 +228,11 @@ function interpretar(filasCrudas) {
       numerico: !!(cel[cCod] && cel[cCod].numerico),
       descripcion: cDesc >= 0 && cel[cDesc] ? String(cel[cDesc].valor ?? '').trim() : '',
       precio: Math.round(aNumero(crudo) * 100) / 100,
+      rubro: texto(cel, attr.rubro),
+      subrubro: texto(cel, attr.subrubro),
+      marca: texto(cel, attr.marca),
+      proveedor: attr.proveedor >= 0 ? aCodigo(cel[attr.proveedor]) : '',
+      descripcionFicha: texto(cel, attr.descripcion),
     });
   }
   if (!filas.length) throw new Error('El archivo no tiene filas con código.');
@@ -406,7 +427,9 @@ async function iniciar() {
   }
 
   // 2) Precios vigentes: del servidor si hay panel, si no de la carpeta
+  const enCasa = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   let servidor = null;
+  try { await DJ.estado(); } catch (e) { /* sin servidor */ }
   try { servidor = await cargarJson('api.php?a=precios'); } catch (e) { /* sin servidor */ }
 
   if (servidor && servidor.datos && servidor.datos.ok) {
@@ -419,9 +442,12 @@ async function iniciar() {
         if (!estado.catalogo.has(v.id)) estado.catalogo.set(v.id, { producto: p.name, descripcion: v.descripcion || p.name });
       }
     } catch (e) { /* los productos propios son opcionales */ }
-  } else if (servidor && servidor.res.status === 401) {
-    mostrarError('Tu sesión del panel se cerró. Entrá de nuevo desde el panel de administración.');
-    return;
+    if ((DJ.usuario() || {}).rol !== 'admin') return bloquear('La lista de precios la actualiza el administrador.');
+  } else if ((servidor && servidor.datos) || !enCasa) {
+    // Comparar contra una lista vacía o vieja llevaría a guardar precios equivocados
+    return bloquear(servidor && servidor.res.status === 403
+      ? 'La lista de precios la actualiza el administrador.'
+      : 'No se pudo leer la lista vigente. Revisá la conexión y volvé a cargar la página.');
   } else {
     estado.modo = 'local';
     const guardado = leerLocal();
@@ -453,21 +479,29 @@ async function iniciar() {
       estado.anterior = a && a.precios ? { actualizada: a.actualizada, archivo: a.archivo, total: Object.keys(a.precios).length } : null;
     } catch (e) { estado.anterior = null; }
   }
-  await cargarDescartados();
+  try { await cargarDescartados(); }
+  catch (e) { return bloquear('No se pudo leer la lista de códigos descartados. Volvé a cargar la página.'); }
   pintarDescartados();
   pintarUltima();
 }
 
+/** Sin los datos vigentes no se deja seguir: se guardaría arriba de lo que no se pudo leer */
+function bloquear(mensaje) {
+  mostrarError(mensaje);
+  $('#ap-file').disabled = true;
+  $('#ap-drop').hidden = true;
+  $('#bloque-descartados').hidden = true;
+}
+
 async function cargarDescartados() {
   let lista = {};
-  try {
-    if (estado.modo === 'servidor') {
-      const { datos } = await cargarJson('api.php?a=descartados');
-      if (datos && datos.ok) lista = datos.descartados;
-    } else {
-      lista = JSON.parse(localStorage.getItem(CLAVE_DESCARTADOS) || '{}');
-    }
-  } catch (e) { lista = {}; }
+  if (estado.modo === 'servidor') {
+    const { datos } = await cargarJson('api.php?a=descartados');
+    if (!datos || !datos.ok) throw new Error('descartados');
+    lista = datos.descartados;
+  } else {
+    try { lista = JSON.parse(localStorage.getItem(CLAVE_DESCARTADOS) || '{}'); } catch (e) { lista = {}; }
+  }
   estado.descartados = lista && typeof lista === 'object' && !Array.isArray(lista) ? lista : {};
 }
 
@@ -497,7 +531,7 @@ function leerLocal() {
 function fechaLarga(iso) {
   const f = new Date(iso);
   if (!iso || isNaN(f)) return 'la lista anterior';
-  return f.toLocaleDateString('es-AR', { day: 'numeric', month: 'long' }) + ', ' + f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  return f.toLocaleDateString('es-AR', { day: 'numeric', month: 'long' }) + ', ' + f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 function pintarDeshacer() {
@@ -555,7 +589,7 @@ function pintarUltima() {
   }
   const f = new Date(m.actualizada);
   $('#ap-ultima-fecha').textContent = f.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }) +
-    ', ' + f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    ', ' + f.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
   const soloDia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const dias = Math.round((soloDia(new Date()) - soloDia(f)) / 86400000);
   const hace = dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`;
@@ -719,8 +753,8 @@ function tarjetaError(e) {
   const nombre = e.descCatalogo || (e.fila && e.fila.descripcion) || 'Sin nombre en el catálogo';
 
   const precios = `<div class="ap-err-precios">
-      <small>Antes → archivo</small>
-      ${pesos(e.anterior)} → ${e.tipos.includes('falta') ? '—' : pesos(e.nuevo)}
+      <small>Antes / en el archivo</small>
+      ${pesos(e.anterior)} / ${e.tipos.includes('falta') ? '—' : pesos(e.nuevo)}
       ${e.variacion != null ? `<small class="${e.variacion > 0 ? 'ap-sube' : 'ap-baja'}">${fmtPct(e.variacion)}</small>` : ''}
     </div>`;
 
@@ -1178,6 +1212,26 @@ function consolidar() {
   for (const f of r.nuevos) if (f.estado) f.estado.previo = true;
 }
 
+async function guardarFichasArticulos(filas) {
+  const articulos = {};
+  (filas || []).forEach((f) => {
+    const a = {};
+    ['rubro', 'subrubro', 'marca', 'proveedor'].forEach((k) => { if (f[k]) a[k] = f[k]; });
+    // La descripción completa del sistema ("Descripcion"); si no está, la del producto
+    if (f.descripcionFicha || f.descripcion) a.descripcion = f.descripcionFicha || f.descripcion;
+    if (a.rubro || a.subrubro || a.marca || a.proveedor) articulos[f.codigo] = a;
+  });
+  if (!Object.keys(articulos).length) return 0;
+  const res = await fetch('api.php?a=articulos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ articulos }),
+  });
+  const datos = await res.json().catch(() => ({}));
+  if (!res.ok || !datos.ok) throw new Error(datos.error || 'error del servidor');
+  return datos.guardados || Object.keys(articulos).length;
+}
+
 async function guardarTodo(parcial) {
   const t = totales();
   if (!parcial && t.pendientes) return;
@@ -1202,7 +1256,7 @@ async function guardarTodo(parcial) {
   botones.forEach((b) => { b.disabled = true; });
   const precios = listaFinal();
   const archivo = estado.archivo.nombre;
-  const actualizada = new Date().toISOString();
+  let actualizada = new Date().toISOString();
   const previa = { actualizada: estado.meta && estado.meta.actualizada, archivo: estado.meta && estado.meta.archivo, precios: estado.actuales };
 
   try {
@@ -1210,17 +1264,21 @@ async function guardarTodo(parcial) {
       const res = await fetch('api.php?a=precios', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ precios, archivo }),
+        body: JSON.stringify({ precios, archivo, base: (estado.meta && estado.meta.actualizada) || '' }),
       });
       const datos = await res.json().catch(() => ({}));
+      if (res.status === 409) throw Object.assign(new Error(datos.error), { otra: true });
       if (!res.ok || !datos.ok) throw new Error(datos.error || 'No se pudo guardar en el servidor.');
+      actualizada = datos.actualizada || actualizada;
     } else {
       localStorage.setItem(CLAVE_ANT, JSON.stringify(previa)); // respaldo para poder deshacer
       localStorage.setItem(CLAVE_LOCAL, JSON.stringify({ actualizada, archivo, precios }));
     }
   } catch (err) {
     pintarBarra();
-    $('#ap-barra-t').innerHTML = `<span style="color:var(--red)">${esc(err.message)}</span> No se cambió nada, probá de nuevo.`;
+    $('#ap-barra-t').innerHTML = `<span style="color:var(--red)" role="alert">${esc(err.message)}</span> ` + (err.otra
+      ? 'No se guardó nada. Volvé a cargar la página y subí el archivo de nuevo.'
+      : 'No se cambió nada, probá de nuevo.');
     return;
   }
 
@@ -1232,8 +1290,18 @@ async function guardarTodo(parcial) {
 
   // Los precios ya quedaron guardados; si falla la lista de descartados se avisa aparte
   let avisoDesc = '';
+  // Ficha de artículos (rubro, subrubro, marca, proveedor): la usan el ERP, sus
+  // filtros y la actualización de precios por %. Solo se mandan los datos que trae la planilla.
+  if (estado.modo === 'servidor') {
+    try {
+      const n = await guardarFichasArticulos(estado.archivo && estado.archivo.filas);
+      if (n) avisoDesc += ` Se actualizó la ficha (rubro, marca, proveedor) de ${n} artículos.`;
+    } catch (err) {
+      avisoDesc += ` Ojo: no se pudo guardar la ficha de los artículos (${err.message}).`;
+    }
+  }
   try { await persistirDescartados(desc); pintarDescartados(); }
-  catch (err) { avisoDesc = ` Ojo: ${err.message} Los descartes de esta vez no quedaron registrados.`; }
+  catch (err) { avisoDesc += ` Ojo: ${err.message} Los descartes de esta vez no quedaron registrados.`; }
 
   const cuantos = Object.keys(precios).length;
   if (parcial && t.pendientes) {

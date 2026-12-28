@@ -234,10 +234,16 @@
 }
 .cot-foot-hint { font-size: 0.78rem; color: var(--text-muted); }
 .cot-foot-hint { flex-basis: 100%; }
-/* Con WhatsApp son cinco botones: con el padding de .btn no entraban en
-   una fila y Imprimir caía abajo. Se achica el relleno y no se parten. */
-.cot-foot-actions { display: flex; gap: 8px; flex-wrap: nowrap; margin-left: auto; }
-.cot-foot-actions .btn { padding: 12px 18px; white-space: nowrap; }
+/* Con WhatsApp y Confirmar Venta son seis botones: en 900px no entraban y
+   el último se salía del modal por la derecha. El modal se ensancha, se
+   achica el relleno y, si igual no entran, bajan a otra fila alineados a la
+   derecha en vez de desbordar. */
+.cot-modal:has(.cot-foot-actions) { max-width: 1000px; }
+.cot-foot-actions {
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+  margin-left: auto; max-width: 100%;
+}
+.cot-foot-actions .btn { padding: 12px 16px; white-space: nowrap; }
 
 /* Botón al chat del cliente; sin un celular válido queda apagado */
 .cot-wa-btn {
@@ -671,3 +677,6 @@
   #cot-clientes { overflow-x: auto; }
   .cot-tabla-cli { min-width: 680px; }
 }
+
+/* Fila de percepción: solo cuando el cliente la tiene */
+.cot-res-row[hidden] { display: none; }
